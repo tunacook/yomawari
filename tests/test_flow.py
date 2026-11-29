@@ -1,6 +1,7 @@
 """ゲームの流れ（fuzz/flow.py、プロファイルの [[flow]]）。"""
 
 import random
+import time
 import tomllib
 
 import pytest
@@ -934,8 +935,15 @@ def test_reveals_are_forgotten_when_progress_is_replaced():
     # 流れの中のロード（思い出から本編に戻る）では忘れない
     s.on_event(Event("game", "load", {"slot": "EpisodeReturn", "phase": "start"}, 0))
     assert tr.done_once and dead in tr.leaves
-    # 流れの外でセーブをロードしたら、読んだ思い出と行き止まりを忘れる。外れと分かった答えは覚えておく
+    # 流れの外でも、ゲームが自分でロードしたセーブ（流れの外で読んだ思い出から本編に戻る）では忘れない
+    # （忘れると、戻るたびに同じ思い出を読み直した）
     tr.active = None
+    s.on_event(Event("game", "load", {"slot": "EpisodeReturn", "phase": "start"}, 0))
+    assert tr.done_once and dead in tr.leaves
+    # 流れの外で、セーブの画面で選んだセーブをロードしたら、読んだ思い出と行き止まりを忘れる。外れと分かった答えは覚えておく
+    # ゲームが自分でロードしたと覚えたセーブでも、セーブの画面で選んだなら同じ
+    run.experience.internal_saves.add("GameSave004")
+    s._save_screen_at = time.monotonic()
     s.on_event(Event("game", "load", {"slot": "GameSave004", "phase": "start"}, 0))
     assert not tr.done_once and dead not in tr.leaves and wrong in tr.leaves
     assert any("GameSave004" in e and "忘れた" in e for e in tr.events)

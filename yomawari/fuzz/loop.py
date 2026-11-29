@@ -615,14 +615,17 @@ class FuzzSession:
         menu = self.state.menus.get(name) if name is not None else self.state.top_modal()
         return menu is not None and any(hints.saved(b) for b in menu.buttons)
 
+    def _from_save_screen(self) -> bool:
+        """いま始まったロードは、セーブ済みのスロットが並んだ画面の上や続きから遊ぶボタンの操作から始まったか
+        （直前の操作か、progress_window_sec のうちの操作）。"""
+        at, window = self._save_screen_at, float(self.cfg["progress_window_sec"])
+        return self._save_screen_last or (at is not None and time.monotonic() - at <= window)
+
     def _note_internal_save(self, slot: Any) -> None:
         """ロードが始まった。直前の操作も、progress_window_sec のうちの操作も、セーブ済みのスロットが並んだ画面の上や続きから
         遊ぶボタンでなければ、ゲームが自分でロードしたセーブ（セーブの画面のスロットに残らない）として覚える（ランをまたいで
         経験に残す）。スロットを押してからロードが始まるまで、暗転などで数秒かかることがあるので、直前の操作も見る。"""
-        if not slot:
-            return
-        at, window = self._save_screen_at, float(self.cfg["progress_window_sec"])
-        if self._save_screen_last or (at is not None and time.monotonic() - at <= window):
+        if not slot or self._from_save_screen():
             return
         exp = self.run.experience
         if str(slot) not in exp.internal_saves:
@@ -756,9 +759,14 @@ class FuzzSession:
             self.run.resume_load = None
         if ev.kind == "load" and d.get("phase") == "start":
             self._note_internal_save(d.get("slot"))
-        if ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None:
-            # 流れの外でセーブをロードした（続きから遊ぶ・ロードの行き来）。流れの中のロード（思い出から本編に戻る）は除く
+        if (ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None
+                and (self._from_save_screen() or str(d.get("slot")) not in self.run.experience.internal_saves)):
+            # 流れの外でセーブをロードした（続きから遊ぶ・ロードの行き来）。流れの中のロード（思い出から本編に戻る）と、
+            # ゲームが自分でロードしたセーブ（流れの外で読んだ思い出から本編に戻る）は除く。ゲームが自分でロードしても、
+            # 開示の状態は変わらない。忘れると、流れの外で読んだ思い出を、戻るたびに読み直した（同じ思い出を 5 回読んだ）。
+            # ゲームが自分でロードしたと覚えたセーブでも、セーブの画面で選んでロードしたなら忘れる
             self._forget_progress(f"セーブ（{d.get('slot')}）をロードした")
+        if ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None:
             # 答えたあとにロードしたなら、また同じ質問に着いても、ゲームが外れと判定したのではない
             self.run.flow.rewound(f"セーブ（{d.get('slot')}）をロードした")
         if (ev.kind == "save" and d.get("phase") == "start" and self.run.flow.active is None
