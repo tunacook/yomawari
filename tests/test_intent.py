@@ -162,6 +162,8 @@ def test_loop_without_new_places_switches_to_explore_and_back():
     _game(s, st, "line", line_id="main/s1:3", text="c")
     assert run.intent == "progress"
     assert [e.data["intent"] for e in events if e.kind == "intent"] == ["progress", "explore", "progress"]
+    # 輪で変えたことを events.jsonl に残す（レポートで、進めなかった区間の手がかりにする）
+    assert [bool(e.data.get("loop")) for e in events if e.kind == "intent"] == [False, True, False]
 
 
 def test_loop_is_ignored_when_new_places_come_between_or_disabled():

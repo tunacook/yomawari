@@ -112,27 +112,40 @@ def _for_issue_item(it: Any, n_of: Callable[[tuple[str, ...]], int | None],
     return short, long.format(see=_see(it))
 
 
-def for_stall(st: Stall, cfg: dict[str, Any]) -> tuple[str, str, bool]:
-    """進めなかった区間の次にやること。3 つめは、ハーネスの遠回りと判断したか。"""
+def for_stall(st: Stall, cfg: dict[str, Any]) -> tuple[str, str, str | None]:
+    """進めなかった区間の次にやること。3 つめは、ハーネスの遠回りと判断したときの根拠（判断しなければ None）。"""
     read = st.reread + st.flow_new
     blocking = [r for r, _ in st.issues.most_common() if r in BLOCKING_RULES]
     if blocking:
         rules = "・".join(blocking)
         return (f"このあいだの検出（{rules}）を先に見る",
-                f"このあいだに {rules} が出ていた。その項目を先に片づけ、次のランで区間が消えるか確かめる", False)
+                f"このあいだに {rules} が出ていた。その項目を先に片づけ、次のランで区間が消えるか確かめる", None)
+    loop = st.loop()
+    if loop is not None and loop[1] >= int(cfg["report_loop_min_repeats"]) > 0:
+        # 条件を満たすまで自動でバッドエンドに戻すゲームで、同じバッドエンドをくり返した区間。ロードはほとんどしないので、
+        # 下の読み直しとロードの条件にはかからない
+        line, n = loop
+        switched = (f"ハーネスは輪に入ったとみなして、プレイの目的を「画面を見て回る」に {st.loop_switches} 回変えた。"
+                    if st.loop_switches else "")
+        return ("ゲーム側は対応不要（ハーネスが同じところをくり返した）",
+                f"新しいところに届かないまま、同じ本文の行 `{line}` を {n} 回読み直していた（質問に答えるなどの流れの外で）。"
+                f"{switched}ゲームはハーネスの操作どおりに動いていた（くり返しを抜けるのに要る操作を、ハーネスが選ばなかった）。"
+                "ゲーム側の対応は不要",
+                f"同じ本文の行を {n} 回読み直していた")
     if (read and st.reread / read >= float(cfg["report_detour_reread_share"])
             and st.loads >= int(cfg["report_detour_min_loads"])):
         return ("ゲーム側は対応不要（ハーネスの遠回り）",
                 f"ゲームは進めていた。ハーネスがロードを {st.loads} 回して、読んだことのある本文を {st.reread} 行読み直していた"
-                "（新しく読んだのは {0} 行）。ゲーム側の対応は不要".format(st.flow_new), True)
+                "（新しく読んだのは {0} 行）。ゲーム側の対応は不要".format(st.flow_new),
+                "ロードと、読んだことのある本文の読み直しがほとんどだった")
     if "ランが終わるまで" in st.ended:
         return ("先へ進む方法があるか確かめる",
                 "ランが終わるまで、この行より先に進めなかった。経過の最後を見て、行き止まり（作りかけ・エンディング）か、"
                 "先へ進む操作があるのにハーネスが見つけられなかったかを判断する。後者なら、その操作（選択肢の正解など）を"
-                "プロファイルに書く", False)
+                "プロファイルに書く", None)
     return ("経過を見て、進めなかった理由を判断する",
             "経過を見て、ゲームが進めない状態だった（不具合）か、ハーネスが進め方を見つけられなかった（プロファイルに"
-            "正解を書く）かを判断する", False)
+            "正解を書く）かを判断する", None)
 
 
 def assign(items: list[Any], cfg: dict[str, Any], error_before: Callable[[Issue], Issue | None]) -> None:

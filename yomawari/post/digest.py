@@ -408,6 +408,11 @@ def _stall_numbers(st: Stall, log: Log | None) -> list[str]:
         out.append(f"読んだことのある本文を読み直した: {st.reread} 行、ロード: {st.loads} 回")
     if st.flow_new:
         out.append(f"ゲームの流れの途中で新しく読んだ本文: {st.flow_new} 行")
+    loop = st.loop()
+    if loop is not None and loop[1] > 1:
+        out.append(f"流れの外でいちばん多く読み直した本文の行: `{loop[0]}` を {loop[1]} 回")
+    if st.loop_switches:
+        out.append(f"輪に入ったとみなして「画面を見て回る」にした: {st.loop_switches} 回")
     if log is not None:
         lo, hi = log.between(st.start_wall, st.end_wall)
         steps = Counter(f"「{e['data'].get('flow')}」手順 {e['data'].get('step')}（{e['data'].get('note')}）"
@@ -437,8 +442,8 @@ def _stall_items(stalls: list[Stall], log: Log | None, cfg: dict[str, Any]) -> l
                     count=1, place=f"`{where}`" + (f"「{st.line_text}」" if st.line_text else ""),
                     numbers=_stall_numbers(st, log), kind="stall", stall=st)
         item.next_short, item.next, detour = nextstep.for_stall(st, cfg)
-        if detour:
-            item.who, item.basis = WHO_HARNESS_STOPPED, "ロードと、読んだことのある本文の読み直しがほとんどだった"
+        if detour is not None:
+            item.who, item.basis = WHO_HARNESS_STOPPED, detour
         if log is not None:
             lo, hi = log.between(st.start_wall, st.end_wall)
             item.timeline = timeline(log, max(0, lo - 1), hi, 0)

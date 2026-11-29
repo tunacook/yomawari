@@ -808,7 +808,7 @@ class FuzzSession:
         where = place.split(":", 1)[1]
         run.notes.append(f"新しいところに届かないまま、同じ本文の行 `{where}` に {limit} 回着いたので、輪に入ったとみなし、"
                          f"プレイの目的を「画面を見て回る」にした（起動 #{self.launch}。新しいところに届いたら「本編を進める」に戻す）")
-        self._set_intent("explore", f"同じ本文の行 `{where}` に {limit} 回着いた（輪に入った）")
+        self._set_intent("explore", f"同じ本文の行 `{where}` に {limit} 回着いた（輪に入った）", loop=True)
 
     def _choice_back(self, place: str) -> None:
         """選んだ選択肢のあと、scene が変わってからロードせずに同じ選択肢へ戻ってきた: その選択肢は回り道。
@@ -1105,13 +1105,17 @@ class FuzzSession:
         if run.intent == "explore" and run.burst is None and float(self.cfg["intent_progress"]) > 0:
             self._set_intent("progress", "質問から離れる時間が過ぎた")
 
-    def _set_intent(self, intent: str, why: str) -> None:
+    def _set_intent(self, intent: str, why: str, loop: bool = False) -> None:
+        """loop: 輪に入ったので変えた（レポートで、進めなかった区間の手がかりにする）。"""
         run = self.run
         self._end_play()
         run.plays += 1
         run.intent = intent
         self._play_start = len(run.experience.reached)
-        self.publish(Event("harness", "intent", {"intent": intent, "play": run.plays, "why": why}, self.launch))
+        data: dict[str, Any] = {"intent": intent, "play": run.plays, "why": why}
+        if loop:
+            data["loop"] = True
+        self.publish(Event("harness", "intent", data, self.launch))
 
     def _end_play(self) -> None:
         """プレイの目的と、そのあいだに新しく届いた本文・scene・選択肢の数を「ハーネスの記録」に書く。"""

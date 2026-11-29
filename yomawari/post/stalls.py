@@ -37,6 +37,14 @@ class Stall:
     reread: int = 0  # 読んだことのある本文を読み直した行の数
     loads: int = 0  # ロードした回数
     flow_new: int = 0  # ゲームの流れの途中で新しく読んだ行の数（思い出など）
+    # 流れの外で読み直した本文の行 → 回数。同じ行を何度も読み直していれば、ハーネスが輪に入っていた
+    rereads: Counter[str] = field(default_factory=Counter)
+    loop_switches: int = 0  # 輪に入ったので、ハーネスがプレイの目的を「画面を見て回る」にした回数
+
+    def loop(self) -> tuple[str, int] | None:
+        """流れの外でいちばん多く読み直した本文の行と、その回数。"""
+        top = self.rereads.most_common(1)
+        return top[0] if top else None
 
 
 def _place(ev: dict) -> str | None:
@@ -99,6 +107,10 @@ def find_stalls(events: list[dict], min_sec: float) -> list[Stall]:
                         st.loads += 1
                     elif k == "line" and e.get("_reread"):
                         st.reread += 1
+                        if not e.get("_in_flow"):
+                            st.rereads[str(d.get("line_id"))] += 1
+                    elif k == "intent" and d.get("loop"):
+                        st.loop_switches += 1
                     elif k == "line" and e.get("_flow_new"):
                         st.flow_new += 1
                 if ended == "progress" and last_op:
@@ -126,7 +138,8 @@ def find_stalls(events: list[dict], min_sec: float) -> list[Stall]:
                 since, at_since = ev, (scene, line)
                 continue
         elif place is not None and k == "line":
-            ev = {**ev, "_reread": True}
+            # 流れの中（外れのたびに同じ質問に戻るなど）の読み直しは、輪に数えない
+            ev = {**ev, "_reread": True, "_in_flow": in_flow}
         if since is None and k == "launch":
             since, at_since = ev, (scene, line)  # 起動してから最初に届くまで
             continue
