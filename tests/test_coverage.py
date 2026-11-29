@@ -73,17 +73,13 @@ def test_render():
     assert "choices" not in out.split("### 画面とボタン")[1].split("###")[0]  # 選択肢はボタンの表に出さない
 
 
-def test_render_limits_rows_and_empty():
-    # 画面の表は report_coverage_rows までにし、残りを「ほか n 個」にまとめる
-    events = [g("scene", 0, name="s")] + [g("menu", n, name=f"M{n}", modal=False, buttons=[btn("B")]) for n in range(5)]
-    out = "\n".join(render(events, {"report_coverage_rows": 2}))
-    assert "| ほか 3 個 | | | |" in out
+def test_render_lists_everything_and_empty():
+    # 表を行数の上限で切ると、着いた順の後のほう（どこまで進んだか）が「ほか n 個」に隠れる。
+    # scene・画面・状態の表と押していないボタンは、省かずに全部載せる
+    events = [g("scene", n, name=f"s{n}") for n in range(40)]
+    events += [g("menu", 40 + n, name=f"M{n}", modal=True, buttons=[btn(f"B{k}") for k in range(7)]) for n in range(35)]
+    events += [h("op", 80 + n, label="advance") for n in range(35)]
+    out = "\n".join(render(events, {}))
+    assert "ほか" not in out
+    assert "| `s39` | 0 |" in out and "| `M34` | 7 | 0 |" in out and "`M0/B6`" in out
     assert render([h("launch", 0, pid=1)], {}) == []
-
-
-def test_render_lists_every_scene():
-    # run 2026-11-28_2214: scene の表を report_coverage_rows で切り、着いた順の後のほう（どこまで進んだか）が隠れた。
-    # scene の表は上限を付けずに全部載せる
-    events = [g("scene", n, name=f"s{n}") for n in range(5)]
-    out = "\n".join(render(events, {"report_coverage_rows": 2}))
-    assert "| `s4` | 0 |" in out and "ほか" not in out.split("### scene")[1].split("###")[0]

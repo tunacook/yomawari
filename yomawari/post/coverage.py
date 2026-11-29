@@ -113,9 +113,8 @@ def _hms(sec: float) -> str:
     return f"{s // 3600:d}:{s % 3600 // 60:02d}:{s % 60:02d}"
 
 
-def _names(items: list[str], limit: int) -> str:
-    shown = ", ".join(f"`{x}`" for x in items[:limit])
-    return shown + (f" ほか {len(items) - limit}" if len(items) > limit else "")
+def _names(items: list[str]) -> str:
+    return ", ".join(f"`{x}`" for x in items)
 
 
 def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
@@ -123,7 +122,6 @@ def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
     cov = collect(events)
     if not (cov.scenes or cov.lines or cov.pairs):
         return []
-    rows = int(cfg.get("report_coverage_rows", 30))
     lines_total = sum(len(v) for v in cov.lines.values())
     chosen = sum(len(v) for v in cov.choices.values())
     states = Counter(s for s, _ in cov.pairs)
@@ -142,8 +140,7 @@ def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
     if cov.scenes or cov.lines:
         names = sorted(set(cov.scenes) | set(cov.lines), key=lambda n: (cov.scenes.get(n, float("inf")), n))
         out += ["### scene", "", "| scene | 本文の行 | 初めて着いた |", "|---|---|---|"]
-        # scene は上限を付けずに全部載せる。着いた順なので、省くと後のほう（どこまで進んだか）が隠れる
-        # （run 2026-11-28_2214: 先の章とバッドエンドの 37 個が「ほか」になった）。数はゲームの大きさで決まり、組み合わせで増えない
+        # 表は省かずに全部載せる。scene は着いた順なので、省くと後のほう（どこまで進んだか）が隠れる
         for n in names:
             when = _hms(cov.scenes[n]) if n in cov.scenes else "—"
             out.append(f"| `{n}` | {len(cov.lines.get(n, ()))} | {when} |")
@@ -151,20 +148,16 @@ def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
     if menus:
         out += ["### 画面とボタン", "", "| 画面 | ボタン | 押した | 押していないボタン |", "|---|---|---|---|"]
         ordered = sorted(menus.items(), key=lambda kv: (-len(kv[1].buttons - kv[1].pressed), kv[0]))
-        for name, m in ordered[:rows]:
+        for name, m in ordered:
             rest = sorted(m.buttons - m.pressed)
-            out.append(f"| `{name}` | {len(m.buttons)} | {len(m.pressed & m.buttons)} | {_names(rest, 5) if rest else '—'} |")
-        if len(ordered) > rows:
-            out.append(f"| ほか {len(ordered) - rows} 個 | | | |")
+            out.append(f"| `{name}` | {len(m.buttons)} | {len(m.pressed & m.buttons)} | {_names(rest) if rest else '—'} |")
         out.append("")
     if cov.pairs:
         out += ["### 状態×操作", "", "| 状態 | 操作の種類 | 操作の回数 |", "|---|---|---|"]
         ops: Counter = Counter()
         for (st, _), c in cov.pairs.items():
             ops[st] += c
-        for st, n in ops.most_common()[:rows]:
+        for st, n in ops.most_common():
             out.append(f"| `{st}` | {states[st]} | {n} |")
-        if len(states) > rows:
-            out.append(f"| ほか {len(states) - rows} 個 | | |")
         out.append("")
     return out

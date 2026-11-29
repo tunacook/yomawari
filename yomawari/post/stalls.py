@@ -54,7 +54,7 @@ def _place(ev: dict) -> str | None:
 
 def _text(d: dict) -> str:
     text = " ".join(re.sub(r"<[^>]*>", "", str(d.get("text") or "")).split())
-    return text[:40] + ("…" if len(text) > 40 else "")
+    return text  # 字数で切らない（レポートの場所の行に、本文を全部出す）
 
 
 def find_stalls(events: list[dict], min_sec: float) -> list[Stall]:

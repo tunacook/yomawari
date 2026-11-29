@@ -36,7 +36,6 @@ SUSPECT_NOTE_WORDS = ("不具合の可能性", "進めない可能性")
 NOTHING_TO_DO = "問題は見つからなかった。やることはない"
 NOTHING_FOUND = ("検出・進めなかった区間・ハーネスが不具合の可能性を書いた記録・一度も反応しなかったボタンの、"
                  "どれもなかった")
-SHOWN_ISSUES = 5  # 項目の「検出」に並べる数（同じ項目の検出がもっとあれば、数だけ書く）
 FIRST_STEPS = 3  # まとめの「まずやること」に並べる項目の数
 NO_ACTION = ("ゲーム側は対応不要", "個別の対応は不要")
 
@@ -51,7 +50,8 @@ class Item:
     basis: str = ""  # who の根拠（未確定なら空）
     what: str = ""  # 起きたこと（1 行）
     count: int = 0
-    place: str = "-"
+    place: str = "-"  # 表に載せる場所（いくつもあれば最初の 1 つと数）
+    places: list[str] = field(default_factory=list)  # 項目の節に載せる場所（省かずに全部）
     numbers: list[str] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
     timeline: list[str] = field(default_factory=list)
@@ -146,6 +146,13 @@ def _short(text: Any, n: int = 30) -> str:
     return s[:n] + ("…" if len(s) > n else "")
 
 
+def _full(text: Any) -> str:
+    """本文・検出の文面を、字数で切らずに 1 行にする（タグを除く）。複数行の文面（スタックトレースが続くログなど）は最初の行だけ。
+    レポートは人が読み、ほかのファイルを開かずに何が起きたか分かるようにするため、項目の節では切らない。"""
+    first = str(text or "").strip().split("\n", 1)[0]
+    return " ".join(re.sub(r"<[^>]*>", "", first).split())
+
+
 def _command_shown(d: dict[str, Any], keep: list[str]) -> bool:
     """経過に載せるコマンドか。アダプタが付けた種類（kind）が、シナリオの流れを変えるもの（control）か、ゲームが足した
     もの（custom）なら載せる。コマンドの名前の付け方はアセットごとに違うので、名前では決めない（keep は、プロファイルや
@@ -181,7 +188,7 @@ def timeline(log: Log, lo: int, hi: int, limit: int, launch: int | None = None) 
                 last_op[1] += " → 反応なし"
             last_op = None
         elif k == "line" and e.get("source") == "game":
-            add(wall, f"本文 `{d.get('line_id')}`「{_short(d.get('text'))}」")
+            add(wall, f"本文 `{d.get('line_id')}`「{_full(d.get('text'))}」")
         elif k == "scene":
             add(wall, f"scene `{d.get('name')}`")
         elif k == "menu" and d.get("name") and d["name"] not in opened:
@@ -300,9 +307,9 @@ def _issue_items(issues: list[Issue], log: Log | None, cfg: dict[str, Any]) -> l
         first = members[0]
         severity = min((i.severity for i in members), key=lambda s: RANK.get(s, 99))
         places = list(dict.fromkeys(p for p in (place_of(i) for i in members) if p != "-")) or ["-"]
-        item = Item(title=f"[{first.rule_id}] {first.title}", severity=severity, what=_short(first.detail, 200),
+        item = Item(title=f"[{first.rule_id}] {first.title}", severity=severity, what=_full(first.detail),
                     count=len(members), place=places[0] + (f" ほか {len(places) - 1} か所" if len(places) > 1 else ""),
-                    issues=members, key=key)
+                    places=places, issues=members, key=key)
         if key[0] == "button":
             rules = "・".join(sorted({i.rule_id for i in members}))
             item.title = f"[{rules}] `{key[1]}` を押しても反応しない"
@@ -369,8 +376,7 @@ def _answers(log: Log, lo: int, hi: int) -> list[str]:
     out = []
     if answers:
         picked = Counter(" → ".join(str(p) for p in a.get("picked") or []) for a in answers)
-        out.append(f"答えた: {len(answers)} 回（" + "、".join(f"{p} ×{n}" for p, n in picked.most_common(5))
-                   + ("、ほか" if len(picked) > 5 else "") + "）")
+        out.append(f"答えた: {len(answers)} 回（" + "、".join(f"{p} ×{n}" for p, n in picked.most_common()) + "）")
         known = list(dict.fromkeys(k for a in answers for k in a.get("known") or []))
         if known:
             follows = sum(1 for a in answers if a.get("follows"))
@@ -392,7 +398,7 @@ def _stall_numbers(st: Stall, log: Log | None) -> list[str]:
     out = []
     if st.ops:
         out.append(f"操作: {st.ops} 回（押しても反応しなかった {st.no_response} 回）")
-        out.append("多かった操作: " + "、".join(f"`{o}` ×{c}" for o, c in st.top_ops.most_common(5)))
+        out.append("多かった操作: " + "、".join(f"`{o}` ×{c}" for o, c in st.top_ops.most_common()))
     if st.reread or st.loads:
         out.append(f"読んだことのある本文を読み直した: {st.reread} 行、ロード: {st.loads} 回")
     if st.flow_new:
@@ -402,7 +408,7 @@ def _stall_numbers(st: Stall, log: Log | None) -> list[str]:
         steps = Counter(f"「{e['data'].get('flow')}」手順 {e['data'].get('step')}（{e['data'].get('note')}）"
                         for e in log.events[lo:hi] if e.get("kind") == "flow" and (e.get("data") or {}).get("flow"))
         if steps:
-            out.append("流れの手順に入った回数: " + "、".join(f"{s} {c} 回" for s, c in steps.most_common(3)))
+            out.append("流れの手順に入った回数: " + "、".join(f"{s} {c} 回" for s, c in steps.most_common()))
         out += _answers(log, lo, hi)
     if st.issues:
         out.append("このあいだの検出: " + "、".join(f"{r} {c} 件" for r, c in st.issues.most_common()))
@@ -513,7 +519,7 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
     last = last_progress(events)
     if last is not None:
         d = last["data"]
-        out.append(f"- 最後に新しく届いたところ: 行 `{d.get('line_id')}`「{_short(d.get('text'))}」（{str(last['wall'])[11:16]}）")
+        out.append(f"- 最後に新しく届いたところ: 行 `{d.get('line_id')}`「{_full(d.get('text'))}」（{str(last['wall'])[11:16]}）")
     stalls = find_stalls(events, float(cfg["stall_report_sec"])) if events else []
     if stalls:
         st = max(stalls, key=lambda s: s.sec)
@@ -555,23 +561,23 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
                 f"- 重さ: {SEVERITY_LABEL.get(it.severity, it.severity)}",
                 f"- 誰が直す: {it.who}" + (f"。根拠: {it.basis}" if it.basis else ""),
                 f"- 起きたこと: {it.what}"]
-        if it.place != "-":
+        if len(it.places) > 1:
+            out.append(f"- 場所（{len(it.places)} か所）: " + "、".join(it.places))
+        elif it.place != "-":
             out.append(f"- 場所: {it.place}")
         if it.numbers:
             out.append("- 数字:")
             out += [f"  - {x}" for x in it.numbers]
         if it.issues:
             out.append("- 検出:")
-            for i in it.issues[:SHOWN_ISSUES]:
-                line = f"  - {i.wall[11:19]}（起動 #{i.launch}）{place_of(i)}: {_short(i.detail, 100)}"
+            for i in it.issues:  # 省かずに全部並べる（省くと、どの検出が起きたかを読む人が確かめられない）
+                line = f"  - {i.wall[11:19]}（起動 #{i.launch}）{place_of(i)}: {_full(i.detail)}"
                 err = error_before(i)
                 if err is not None:
-                    line += f"。直前のエラーログ: {_short(err.detail, 80)}"
+                    line += f"。直前のエラーログ: {_full(err.detail)}"
                 if i.evidence.get("recent"):
                     line += "。直前の操作: " + " → ".join(f"`{r}`" for r in i.evidence["recent"][-5:])
                 out.append(line)
-            if len(it.issues) > SHOWN_ISSUES:
-                out.append(f"  - ほか {len(it.issues) - SHOWN_ISSUES} 件")
             first = it.issues[0]
             st = _state_of(first)
             if st:

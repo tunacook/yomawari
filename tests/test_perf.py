@@ -194,6 +194,16 @@ def test_r08_command_that_drops_fps_twice(repo_rules, repo_perf):
     assert lines.index("@spawn Rain") < lines.index("@char Aoi")
 
 
+def test_report_lists_every_command(repo_rules, repo_perf):
+    # 演出（コマンド）ごとの表は、差の大きい順に省かずに全部載せる（レポートだけで確かめられるように）
+    s = warm(repo_rules, repo_perf)
+    for n in range(12):
+        s.feed("game", "command", name="char", target=f"C{n}", line_id=f"Main:{n}.0")
+        s.step(10)
+    lines = "\n".join(s.engine.perf.report_lines())
+    assert all(f"`@char C{n}`" in lines for n in range(12))
+
+
 def test_r08_one_slowdown_is_one_issue_for_commands_run_together(repo_rules, repo_perf):
     s = warm(repo_rules, repo_perf)
     for n in range(3):  # 同じ場所を 3 回通る（3 回目で 2 回目になるコマンドがあっても、同じ場所なので出さない）

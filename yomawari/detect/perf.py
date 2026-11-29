@@ -650,7 +650,7 @@ class PerfMonitor:
         same = list(dict.fromkeys(x[0].key for x in group if x[0].key != c.key))
         others = sorted(self.cmd_with.get(c.key, set()) - set(same))
         tail = f"。同じときに悪くなったコマンド: {', '.join(f'`{o}`' for o in same)}" if same else ""
-        tail += f"。同じころに実行したコマンド: {', '.join(f'`{o}`' for o in others[:5])}" if others else ""
+        tail += f"。同じころに実行したコマンド: {', '.join(f'`{o}`' for o in others)}" if others else ""
         out = self._issue("R-08", f"`{c.key}` の実行後 {win:.0f} 秒で、実行前より{what}（実行した {total} 回のうち {n} 回、行 `{c.line}`）{tail}",
                           key=f"{c.key}|{k}", s=now, t=now.t, wall=wall)
         # 同じ悪化のときに実行していたコマンド（まだ 1 回目で候補でなかったものも）の行は、この件の場所にする。
@@ -1009,7 +1009,7 @@ class PerfMonitor:
             def score(r: dict[str, Any]) -> float:
                 return max((r.get(k) or 0) / v for k, v in lim.items() if v)
 
-            top = sorted(cmds.items(), key=lambda kv: score(kv[1]), reverse=True)[:10]
+            top = sorted(cmds.items(), key=lambda kv: score(kv[1]), reverse=True)  # 省かずに全部、差の大きい順
             out += ["### 演出（コマンド）ごと: 実行前後の差が大きいもの", "",
                     "実行前と実行後（それぞれ数秒）の差の平均。", "",
                     "| コマンド | 回数 | FPS の落ち方 | CPU | GPU |", "|---|---|---|---|---|"]
