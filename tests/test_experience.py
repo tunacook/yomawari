@@ -189,6 +189,19 @@ def test_experience_forget_command(tmp_path):
     assert "flow_wrong" not in json.loads(path.read_text(encoding="utf-8")) and "消しました" in res.output
     res = runner.invoke(app, ["--config", str(cfg), "experience", "forget", "--game", "Nope", "-y"])
     assert res.exit_code == 0 and "覚えたことはありません" in res.output and "Rachel" in res.output
+    # 本文の行の絵（V-06 の基準）だけ消す。経験のファイルは残す
+    looks = path.with_suffix(".looks")
+    looks.mkdir()
+    (looks / "a.bin").write_bytes(b"x")
+    res = runner.invoke(app, ["--config", str(cfg), "experience", "forget", "--game", "Rachel", "--looks", "-y"])
+    assert res.exit_code == 0, res.output
+    assert not looks.exists() and path.exists() and list(path.parent.glob("Rachel.looks.bak-*"))
+    res = runner.invoke(app, ["--config", str(cfg), "experience", "forget", "--game", "Rachel", "--looks", "-y"])
+    assert "覚えた絵はありません" in res.output
+    # 節を指定しなければ、絵も消す
+    looks.mkdir()
+    res = runner.invoke(app, ["--config", str(cfg), "experience", "forget", "--game", "Rachel", "-y"])
+    assert res.exit_code == 0 and not looks.exists() and not path.exists()
 
 
 def test_choice_that_comes_back_to_the_same_choice_is_a_detour():

@@ -127,3 +127,9 @@ def test_v06_kinds_and_ignore(repo_rules):
     rule = repo_rules["V-06"]
     e = Engine({"V-06": dataclasses.replace(rule, params={**rule.params, "ignore_lines": ["main/a"]})})
     assert e.feed(compare_ev(1, **other)) == [] and e.feed(compare_ev(2, **other)) == []
+
+
+def test_v06_next_step_says_what_to_compare():
+    from yomawari.post.nextstep import BY_RULE
+    short, long = BY_RULE["V-06"]
+    assert short == "基準の絵と今回の絵を見比べる" and "forget --looks" in long and "ignore_lines" in long
