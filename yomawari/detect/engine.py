@@ -1746,9 +1746,16 @@ class UnexplainedChangeDetector(Detector):
             self.reset_launch()
         if ev.source == "game" and ev.kind not in self.QUIET_GAME or \
                 ev.source == "harness" and ev.kind in self.ACTIVE_HARNESS:
-            self.busy_t = ev.t
+            self.busy_t = max(self.busy_t, ev.t)
             self.pending = None
         if ev.source == "game":
+            if ev.kind == "command" and d.get("name") == "wait":
+                # ゲームが秒数を決めて待つあいだは、画面を見せている（通知を入れ替えて見せる・演出が進む）ので、
+                # 待ち終わるまで何か起きているとみなす。入力を待つ（秒数でない）ときは画面が止まっているので数えない
+                try:
+                    self.busy_t = max(self.busy_t, ev.t + float(str(d.get("target"))))
+                except ValueError:
+                    pass
             if ev.kind in ("line", "menu", "choices"):
                 self.shown = True
             if ev.kind == "line" and d.get("line_id") is not None:
