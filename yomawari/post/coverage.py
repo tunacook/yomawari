@@ -142,11 +142,11 @@ def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
     if cov.scenes or cov.lines:
         names = sorted(set(cov.scenes) | set(cov.lines), key=lambda n: (cov.scenes.get(n, float("inf")), n))
         out += ["### scene", "", "| scene | 本文の行 | 初めて着いた |", "|---|---|---|"]
-        for n in names[:rows]:
+        # scene は上限を付けずに全部載せる。着いた順なので、省くと後のほう（どこまで進んだか）が隠れる
+        # （run 2026-11-28_2214: 先の章とバッドエンドの 37 個が「ほか」になった）。数はゲームの大きさで決まり、組み合わせで増えない
+        for n in names:
             when = _hms(cov.scenes[n]) if n in cov.scenes else "—"
             out.append(f"| `{n}` | {len(cov.lines.get(n, ()))} | {when} |")
-        if len(names) > rows:
-            out.append(f"| ほか {len(names) - rows} 個 | | |")
         out.append("")
     if menus:
         out += ["### 画面とボタン", "", "| 画面 | ボタン | 押した | 押していないボタン |", "|---|---|---|---|"]
