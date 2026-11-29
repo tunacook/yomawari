@@ -1711,6 +1711,106 @@ class LookChangedDetector(Detector):
         )]
 
 
+class UnexplainedChangeDetector(Detector):
+    """V-10: 何も起きていないのに、画面の一部が大きく変わって、そのまま落ち着いた（候補）。"""
+
+    # ゲームの知らせのうち、画面を変えない（音・ログ・生存の知らせ）もの。これら以外が来たら、何か起きたとみなす
+    QUIET_GAME = ("heartbeat", "log_warning", "log_error", "bgm_play", "bgm_stop", "voice_play", "voice_stop", "se_play")
+    # ハーネスの記録のうち、ゲームの画面を変えうるもの（操作）
+    ACTIVE_HARNESS = ("op", "op_result", "launch")
+
+    def __init__(self, rule: Rule) -> None:
+        super().__init__(rule)
+        self.block_diff = float(rule.param("block_diff"))
+        self.quiet_sec = float(rule.param("quiet_sec"))
+        self.settle_frames = int(rule.param("settle_frames"))
+        self.settle_diff = float(rule.param("settle_diff"))
+        self.ignore = [str(p) for p in rule.param("ignore_lines")]
+        self.reset_launch()
+
+    def reset_launch(self) -> None:
+        self.shown = False
+        self.busy_t = -1e9  # 最後に何か起きた時刻
+        self.transitions: set[str] = set()
+        self.loading = False
+        self.away = False
+        self.line: str | None = None
+        self.scene: str | None = None
+        self.prev_t: float | None = None  # 前の frame の時刻
+        self.pending: tuple[Event, int] | None = None  # (変わった frame, そのあと落ち着いた回数)
+        self.fired: set[str] = set()
+
+    def on_event(self, ev: Event) -> list[Issue]:
+        d = ev.data
+        if ev.kind == "launch":
+            self.reset_launch()
+        if ev.source == "game" and ev.kind not in self.QUIET_GAME or \
+                ev.source == "harness" and ev.kind in self.ACTIVE_HARNESS:
+            self.busy_t = ev.t
+            self.pending = None
+        if ev.source == "game":
+            if ev.kind in ("line", "menu", "choices"):
+                self.shown = True
+            if ev.kind == "line" and d.get("line_id") is not None:
+                self.line = str(d.get("line_id"))
+            elif ev.kind == "scene" and d.get("name"):
+                self.scene, self.line = str(d.get("name")), None
+            elif ev.kind == "transition":
+                (self.transitions.add if d.get("phase") == "start" else self.transitions.discard)(str(d.get("name")))
+            elif ev.kind == "load":
+                self.loading = d.get("phase") == "start"
+            return []
+        if ev.kind == "proc_stats":
+            sysd = d.get("sys") or {}
+            self.away = bool(sysd.get("locked") or sysd.get("asleep") or sysd.get("front") is False
+                             or sysd.get("on_screen") is False)
+            if self.away:
+                self.pending = None
+            return []
+        if ev.kind != "frame":
+            return []
+        prev_t, self.prev_t = self.prev_t, ev.t
+        if (not self.shown or self.transitions or self.loading or self.away
+                or any(fnmatchcase(x, p) for p in self.ignore for x in (self.line, self.scene) if x)):
+            self.pending = None
+            return []
+        diff, block = d.get("diff"), d.get("diff_block")
+        if self.pending is not None:
+            if diff is None or diff > self.settle_diff:
+                self.pending = None  # 動き続けている（アニメーション・パーティクル）
+            else:
+                first, n = self.pending
+                self.pending = (first, n + 1)
+                if n + 1 >= self.settle_frames:
+                    self.pending = None
+                    return self._fire(first)
+            return []
+        # 前の frame より quiet_sec 前から、何も起きていない
+        if (block is not None and block >= self.block_diff and prev_t is not None
+                and self.busy_t < prev_t - self.quiet_sec):
+            self.pending = (ev, 0)
+        return []
+
+    def _fire(self, first: Event) -> list[Issue]:
+        place = self.line or (f"scene:{self.scene}" if self.scene else "-")
+        if place in self.fired:
+            return []
+        self.fired.add(place)
+        d = first.data
+        bx, by = (d.get("block") or [0, 0])[:2]
+        horiz = "左" if bx < 3 else "右" if bx > 4 else None
+        vert = "上" if by < 2 else "下" if by > 3 else None
+        spot = (f"{horiz}{vert}" if horiz and vert else f"{vert}の中央" if vert else f"{horiz}の中ほど" if horiz
+                else "中央")
+        where = f"`{self.line}`" if self.line else (f"scene `{self.scene}`" if self.scene else "場所の分からないところ")
+        return [self.issue(
+            f"{where}で、ゲームが何も知らせず、ハーネスも操作していないのに、画面の{spot}が変わり"
+            f"（区画の差 {float(d.get('diff_block') or 0):.0%}）、そのまま落ち着きました",
+            key=place, launch=first.launch, t=first.t, wall=first.wall,
+            line_id=self.line, scene=self.scene, diff_block=d.get("diff_block"), block=d.get("block"),
+        )]
+
+
 DETECTORS: dict[str, Callable[[Rule], Detector]] = {
     "C-01": ProcessExitDetector,
     "C-02": CrashDumpDetector,
@@ -1723,6 +1823,7 @@ DETECTORS: dict[str, Callable[[Rule], Detector]] = {
     "V-01": UniformScreenDetector,
     "V-05": OffscreenDetector,
     "V-06": LookChangedDetector,
+    "V-10": UnexplainedChangeDetector,
     "S-01": ResponseCheckDetector,
     "S-02": AdvanceStallDetector,
     "S-03": TransitionStuckDetector,
