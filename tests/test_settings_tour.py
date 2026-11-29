@@ -307,7 +307,7 @@ def _labels(cands):
 
 
 def test_volume_hold_keeps_other_settings_still_while_a03_compares():
-    # run 2026-11-15_2240: 音量を 61 回変えたのに、ほかの設定を続けて変えたため A-03 が 1 回しか判定できなかった
+    # 音量を 61 回変えたのに、ほかの設定を続けて変えたため A-03 が 1 回しか判定できなかった
     st, run, s = _locale_session("ja-JP", _SOUND)
     run.volume_hold = VolumeHold(before=5, after=6.5)
     run.experience.setting_buttons = {"SettingsUI/Option_a": {"reveal_speed": 1},

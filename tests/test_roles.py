@@ -67,7 +67,7 @@ def test_bad_role_hints_are_rejected(tmp_path):
 
 
 def test_text_of_list_items_and_long_text_does_not_estimate_role():
-    # run 2026-11-12_2156: 思い出の言葉の一覧で、題名に "Exit" を含むスロットを exit と推定し、押さなくなった。
+    # 思い出の言葉の一覧で、題名に "Exit" を含むスロットを exit と推定し、押さなくなった。
     # 同じ名前のボタンが並んでいるもの（一覧のスロット）と、長い文字のものは、中身を見せる項目なので文字では推定しない
     slot = Target("button", "ListUI", "Slot", (0.1, 0.1, 0.2, 0.2), "Station, Last Exit", nth=2, repeated=True)
     assert HINTS.estimate(slot) is None
@@ -217,7 +217,7 @@ def test_front_change_after_silent_click_confirms_external():
 
 
 def test_front_change_does_not_make_known_button_external():
-    # run 2026-11-06_1830: 前に開いた Web サイトのブラウザがあとから前面に出ていたときに、ロード画面の「戻る」を押して
+    # 前に開いた Web サイトのブラウザがあとから前面に出ていたときに、ロード画面の「戻る」を押して
     # external と確定し、1回のランで1回しか押さなくなった。前にゲームの中で反応したボタンは external にしない
     s, _, book, windows, events = _session(front=2)
     s.run.answered.add("SaveLoadUI/ReturnButton")
@@ -346,7 +346,7 @@ def test_roles_are_per_button_not_per_name():
 
 
 def test_exit_interval_grows_with_long_runs():
-    # run 2026-11-05_2230: 8 時間のランで 30 分ごとに終わらせ、起動し直すたびに最初から遊び直して先へ進めなかった
+    # 8 時間のランで 30 分ごとに終わらせ、起動し直すたびに最初から遊び直して先へ進めなかった
     s, *_ = _session()
     cfg = {**CFG, "exit_min_interval_sec": 1800, "exit_interval_ratio": 0.25}
     s.run.cfg = cfg

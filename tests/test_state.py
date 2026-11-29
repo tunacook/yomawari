@@ -66,7 +66,7 @@ def test_line_choices_transition_save():
 
 
 def test_choices_redisplayed_after_done_are_ignored():
-    # run 2026-11-05_0921: 選んだあと消えていくボタンを、パッケージ 0.7.0 までは同じ id の choices で出し直し、
+    # 選んだあと消えていくボタンを、パッケージ 0.7.0 までは同じ id の choices で出し直し、
     # 消えたことは出さなかった。選択肢が出たままと思って、本文の行ごとに選択肢の位置を押し続けていた
     items = [{"id": "8f51", "text": "彼女に話す", "rect": [0.03, 0.31, 0.97, 0.44], "locked": False},
              {"id": "281c", "text": "彼女に話さない", "rect": [0.03, 0.45, 0.97, 0.58], "locked": False}]
@@ -77,7 +77,7 @@ def test_choices_redisplayed_after_done_are_ignored():
     s.feed(game("choices", items=items))  # 消えていく途中の出し直し
     assert s.choices == []
     assert [t.key for t in s.targets()] == []
-    # 次の本文のあとの出し直しも無視する（run 2026-11-06_1757: 選んだあとの本文 160 行目のあとに 3 回出し直した）
+    # 次の本文のあとの出し直しも無視する（選んだあとの本文 160 行目のあとに 3 回出し直した）
     s.feed(game("line", label="m", line_id="m:160.0", speaker=None, text="彼女には話さないことにした。"))
     s.feed(game("choices", items=items))
     assert s.choices == []
@@ -116,7 +116,7 @@ def test_chosen_choice_survives_scene_change():
 
 
 def test_snapshot_keeps_command_line_after_last_text():
-    # run 2026-11-09_2259: 最後の本文のあと、背景の切り替えと待ちのコマンドだけが進む演出の途中で S-01 を検出し、
+    # 最後の本文のあと、背景の切り替えと待ちのコマンドだけが進む演出の途中で S-01 を検出し、
     # 場所が前の場面の最後の本文の行になった。本文のあとに進んだコマンドの行も残す
     s = GameState()
     s.feed(game("line", label="main/a", line_id="main/a:10.0", text="t"))

@@ -192,7 +192,7 @@ def test_experience_forget_command(tmp_path):
 
 
 def test_choice_that_comes_back_to_the_same_choice_is_a_detour():
-    # run 2026-11-27_1400: バッドエンドに入る選択肢も、バッドエンドの本文が新しいので進行に数え、次から優先していた。
+    # バッドエンドに入る選択肢も、バッドエンドの本文が新しいので進行に数え、次から優先していた。
     # 選んだあと別の scene を通り、ロードせずに同じ選択肢へ戻ってきたら、進行を取り消して巻き戻しに数える
     import asyncio
 

@@ -45,7 +45,7 @@ class RoleHints:
 
         文字で推定するのは、ボタンの名前として読める短い文字のときだけ。同じ名前のボタンが並んでいるもの（一覧の
         スロットなど）と、長い文字のものは、中身（題名・本文）を見せる項目で、文字の中の語は役割を表さない
-        （run 2026-11-12_2156: 思い出の言葉の一覧で、題名に "Exit" を含むスロットを exit と推定し、押さなくなった）。"""
+        （思い出の言葉の一覧で、題名に "Exit" を含むスロットを exit と推定し、押さなくなった）。"""
         if self.text_usable(target):
             roles = {r for r, words in self.text.items() if any(_text_match(w, target.text) for w in words)}
             if len(roles) == 1:

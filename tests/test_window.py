@@ -245,7 +245,7 @@ def _resized_state():
 
 
 def test_window_out_of_display_is_dragged_back_by_title_bar():
-    # run 2026-11-14_2214: 画面の右下に置いたウィンドウを、ゲームの設定で 1600x900 にした。左上を動かさずに広がり、
+    # 画面の右下に置いたウィンドウを、ゲームの設定で 1600x900 にした。左上を動かさずに広がり、
     # 下のボタンが画面の外に出て、押しても届かなかった
     visible = ScreenRect(0, 33, 1512, 949)
     win = DragWindows(WindowInfo(7, ScreenRect(792, 557, 800, 478), True), visible)

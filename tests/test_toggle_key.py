@@ -43,7 +43,7 @@ def _stuck_step(s):
 
 
 def test_modal_opened_by_a_key_is_closed_with_the_same_key_first():
-    # run 2026-11-16_1001: スペースの連打のあと UI を隠す機能のパネルが残り、Esc・右クリック・本文送りでは戻らなかった
+    # スペースの連打のあと UI を隠す機能のパネルが残り、Esc・右クリック・本文送りでは戻らなかった
     st, run, s, done = _session()
     s._key_ops.append((time.monotonic(), "space"))
     _game(s, st, "menu", **_PANEL)

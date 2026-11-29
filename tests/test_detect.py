@@ -154,7 +154,7 @@ def _miss(t, label, target=None, **kw):
 
 
 def test_s06_buttons_that_used_to_respond_stop_responding(repo_rules):
-    # run 2026-11-21_2157: 画面の 2 つのボタンを 5 時間 20 分押し続けた。前に反応したボタンが反応しなくなったら、
+    # 画面の 2 つのボタンを 5 時間 20 分押し続けた。前に反応したボタンが反応しなくなったら、
     # 2 分で抜け出す操作を試し、だめなら再起動する
     events = [_op(0, "click ScreenUI/A", "ScreenUI/A", responded=True)]
     events += [_miss(10 + 10 * n, f"click ScreenUI/{'AB'[n % 2]}", f"ScreenUI/{'AB'[n % 2]}", quiet=n > 5)
