@@ -765,6 +765,34 @@ class FlowTracker:
                         return True
         return False
 
+    def read_next(self, option: str) -> bool:
+        """いまの流れの選ぶ手順で option を選ぶと、次の手順（once を書いていない、決まったボタンを押す手順）を、どれかの
+        流れの once の手順として、その選び方で済ませているか（質問の流れで読んだ思い出を、「思い出を読む」で選び直す）。
+
+        済ませた手順のボタンは後回しにする（read_before）ので、選んでも次の手順へ進めない。目標の順位を後ろにするのに使う。"""
+        flow, i = self.active, self.index
+        if flow is None or i + 1 >= len(flow.steps) or flow.steps[i].when.screen is None:
+            return False
+        nxt = flow.steps[i + 1]
+        if nxt.once or not nxt.targets or nxt.picks:
+            return False
+        screen = flow.steps[i].when.screen
+        saved = self.last_pick.get(screen)
+        self.last_pick[screen] = option
+        try:
+            for other in self.flows:
+                for k, st in enumerate(other.steps):
+                    if st.once and _sig(st) == _sig(nxt):
+                        path = self._picked_before(other, k)
+                        if path is not None and (_sig(st), path) in self.done_once:
+                            return True
+            return False
+        finally:
+            if saved is None:
+                del self.last_pick[screen]
+            else:
+                self.last_pick[screen] = saved
+
     def _picked_before(self, flow: Flow, i: int) -> Path | None:
         """流れ flow の手順 i より前の選ぶ手順で、各画面で最後に選んだものの並び。分からない手順があれば None。"""
         out: list[str] = []

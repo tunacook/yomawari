@@ -1009,6 +1009,13 @@ steps = [
     # 質問の流れの中でも、同じ選び方なら済ませたとみなす（流れの名前を鍵に入れない）
     tr.active, tr.index, tr.path = flows[0], 1, ["AlbumUI/AlbumSlot (Clone)#1"]
     assert tr.is_done(1)
+    # 「思い出を読む」の選ぶ手順では、読んだ思い出を選んでも次の「読む」へ進めない（読み直さないので）。選ぶ前に分かる。
+    # 質問の流れでは、読む手順（once）を飛ばして言葉へ進めるので、選んでよい
+    tr.active, tr.index, tr.path = flows[1], 0, []
+    assert tr.read_next("AlbumUI/AlbumSlot (Clone)#1") and not tr.read_next("AlbumUI/AlbumSlot (Clone)#2")
+    assert tr.last_pick["AlbumUI"] == "AlbumUI/AlbumSlot (Clone)#1"  # 試しに選んだものを覚えたままにしない
+    tr.active, tr.index = flows[0], 0
+    assert not tr.read_next("AlbumUI/AlbumSlot (Clone)#1")
 
 
 ANSWER_PROFILE = """
@@ -2000,3 +2007,32 @@ def test_press_answer_completes_the_question():
     assert w["click AlbumUI/SelectButton"] == pytest.approx(click * low)
     assert w[f"click {SLOT}#1"] == click * k
     assert run.flow.right == {(("質問に答える", "main/s6:10.0"), ("AlbumUI/SelectButton",))}
+
+
+def test_read_flow_picks_an_unread_memory_before_read_ones():
+    # 質問の流れで読んだ思い出を、「思い出を読む」で選び直すと、「この思い出を読む」は後回しにするので読まずに流れが切れる。
+    # 同じ思い出を選び直しては言葉の一覧を見て戻る、を 32 分くり返した。まだ読んでいない思い出を目標にする
+    profile = PROFILE.replace('{ screen = "EpisodeUI", press = "ReadEpisodeButton", note = "思い出を読む" }',
+                              '{ screen = "EpisodeUI", press = "ReadEpisodeButton", once = true, note = "思い出を読む" }')
+    profile += """
+[[flow]]
+name = "思い出を読む"
+start = { screen = "AlbumUI", by = "harness" }
+steps = [
+  { screen = "AlbumUI", press = "AlbumSlot*", note = "選ぶ" },
+  { screen = "EpisodeUI", press = "ReadEpisodeButton", note = "読む" },
+]
+"""
+    s, st, run, _ = _session()
+    run.flow = FlowTracker(parse_flows(tomllib.loads(profile)["flow"]))
+    read = ("EpisodeUI/ReadEpisodeButton", "ReadEpisodeButton", None)
+    for slot in ("AlbumUI/AlbumSlot (Clone)", "AlbumUI/AlbumSlot (Clone)#1"):  # 2 つは読んだ
+        run.flow.seen(slot, "AlbumSlot (Clone)", None)
+        run.flow.seen(*read)
+    run.opened_by["AlbumUI"] = "QuickMenuUI/ToAlbum"
+    _feed(st, "menu", name="AlbumUI", modal=True, buttons=LIST)
+    cands = normal_candidates(st, Guard({}), s.cfg["weights"], False)
+    ops = {op.label: op for op in s._apply_flow(cands, 0.0)}
+    assert run.flow.active is not None and run.flow.active.name == "思い出を読む"
+    goal = next(op for op in ops.values() if op.goal is not None)
+    assert goal.target.label == "AlbumUI/AlbumSlot (Clone)#2"

@@ -1471,9 +1471,10 @@ class FuzzSession:
                    known: set[str] | None = None, wrong: bool = False) -> str | None:
         """選ぶ手順の目標: まだ試していない候補を、次の順に並べた先頭。
         0. 正解が分かっている質問なら、正解に沿うもの（わざと外れを答えるときは、正解に沿わないもの）
-        1. いまの枝で試しかけのもの（同じ思い出の、ほかの言葉を試す） 2. 本文の文脈にいちばん合うと AI が答えたもの
-        3. 見た目で押せそうなもの（暗くない・押せなかったものと同じ見た目でない） 4. 表示範囲から近いもの
-        5. ランごとに決めた順（いつも同じものから試さない）。
+        1. 選んでも次の手順が済ませたもので進めないもの（読んだ思い出を「思い出を読む」で選ぶ）でないもの
+        2. いまの枝で試しかけのもの（同じ思い出の、ほかの言葉を試す） 3. 本文の文脈にいちばん合うと AI が答えたもの
+        4. 見た目で押せそうなもの（暗くない・押せなかったものと同じ見た目でない） 5. 表示範囲から近いもの
+        6. ランごとに決めた順（いつも同じものから試さない）。
         一覧の台帳を埋めている間（まだ見えていない項目がある）は、目標を決めない（候補の文字をそろえてから決める）。"""
         run, tracker = self.run, self.run.flow
         if not fresh:
@@ -1496,15 +1497,21 @@ class FuzzSession:
         def is_quiet(o: str) -> bool:
             return o in quiet if o in measured else run.quiet_seen.get(o, o in quiet)
 
+        # 選んでも次の手順へ進めないもの: 質問の流れで読んだ思い出は、「思い出を読む」で選んでも「この思い出を読む」を
+        # 後回しにするので読まない。手順が進まないまま流れが切れ、同じ思い出を選び直していた（読んだ思い出を選んでは
+        # 言葉の一覧を見て戻る、を 32 分くり返した）。まだ読んでいない思い出を先に選ぶ
+        read = {o for o in fresh if tracker.read_next(o)}
+
         def rank(o: str) -> tuple:
             near = distance(run.ledger.items[o].rect, row.view) if row is not None and o in run.ledger.items else 0.0
             answer = (o in known) == wrong if known is not None else False
-            return (answer, o not in going if going else False, o not in favored, is_quiet(o), near, run.tie[o])
+            return (answer, o in read, o not in going if going else False, o not in favored, is_quiet(o), near,
+                    run.tie[o])
         best = min(fresh, key=rank)
         # いまの目標が、順番の先頭と同じ順位（近さより前の項目）のままなら、目標を変えない。動かすたびに近さが変わって
         # 目標が入れ替わると、逆の向きへ動かして行き来するため
         cur = run.ledger.goals.get(row.key) if row is not None else None
-        if cur is not None and cur.by == "flow" and cur.label in fresh and rank(cur.label)[:4] == rank(best)[:4]:
+        if cur is not None and cur.by == "flow" and cur.label in fresh and rank(cur.label)[:5] == rank(best)[:5]:
             return cur.label
         return best
 
