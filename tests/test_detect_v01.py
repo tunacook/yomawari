@@ -112,3 +112,9 @@ def test_v01_skips_transition_load_boot_away_and_ignored(repo_rules):
     # プロファイルの ignore_lines に書いた行・scene は数えない
     assert run(fresh({"ignore_lines": ["a:*"]}), shown + blacks) == []
     assert run(fresh({"ignore_lines": ["ending/*"]}), shown + [ev("scene", 1.5, name="ending/x")] + blacks) == []
+
+
+def test_v01_next_step_says_what_to_look_at():
+    from yomawari.post.nextstep import BY_RULE
+    short, long = BY_RULE["V-01"]
+    assert short == "画面を見て、何も描かれていなかったか判断する" and "ignore_lines" in long
