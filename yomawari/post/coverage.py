@@ -141,7 +141,6 @@ def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
         names = sorted(set(cov.scenes) | set(cov.lines), key=lambda n: (cov.scenes.get(n, float("inf")), n))
         out += ["### scene", "", "| scene | 本文の行 | 初めて着いた |", "|---|---|---|"]
         # 表は省かずに全部載せる。scene は着いた順なので、省くと後のほう（どこまで進んだか）が隠れる
-        # （run 2026-11-28_2214: 先の章とバッドエンドの 37 個が「ほか」になった）
         for n in names:
             when = _hms(cov.scenes[n]) if n in cov.scenes else "—"
             out.append(f"| `{n}` | {len(cov.lines.get(n, ()))} | {when} |")

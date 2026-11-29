@@ -74,7 +74,7 @@ def test_render():
 
 
 def test_render_lists_everything_and_empty():
-    # run 2026-11-28_2214: 表を行数の上限で切り、着いた順の後のほう（どこまで進んだか）が「ほか n 個」に隠れた。
+    # 表を行数の上限で切ると、着いた順の後のほう（どこまで進んだか）が「ほか n 個」に隠れる。
     # scene・画面・状態の表と押していないボタンは、省かずに全部載せる
     events = [g("scene", n, name=f"s{n}") for n in range(40)]
     events += [g("menu", 40 + n, name=f"M{n}", modal=True, buttons=[btn(f"B{k}") for k in range(7)]) for n in range(35)]

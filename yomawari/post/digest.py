@@ -146,6 +146,13 @@ def _short(text: Any, n: int = 30) -> str:
     return s[:n] + ("…" if len(s) > n else "")
 
 
+def _full(text: Any) -> str:
+    """本文・検出の文面を、字数で切らずに 1 行にする（タグを除く）。複数行の文面（スタックトレースが続くログなど）は最初の行だけ。
+    レポートは人が読み、ほかのファイルを開かずに何が起きたか分かるようにするため、項目の節では切らない。"""
+    first = str(text or "").strip().split("\n", 1)[0]
+    return " ".join(re.sub(r"<[^>]*>", "", first).split())
+
+
 def _command_shown(d: dict[str, Any], keep: list[str]) -> bool:
     """経過に載せるコマンドか。アダプタが付けた種類（kind）が、シナリオの流れを変えるもの（control）か、ゲームが足した
     もの（custom）なら載せる。コマンドの名前の付け方はアセットごとに違うので、名前では決めない（keep は、プロファイルや
@@ -181,7 +188,7 @@ def timeline(log: Log, lo: int, hi: int, limit: int, launch: int | None = None) 
                 last_op[1] += " → 反応なし"
             last_op = None
         elif k == "line" and e.get("source") == "game":
-            add(wall, f"本文 `{d.get('line_id')}`「{_short(d.get('text'))}」")
+            add(wall, f"本文 `{d.get('line_id')}`「{_full(d.get('text'))}」")
         elif k == "scene":
             add(wall, f"scene `{d.get('name')}`")
         elif k == "menu" and d.get("name") and d["name"] not in opened:
@@ -300,7 +307,7 @@ def _issue_items(issues: list[Issue], log: Log | None, cfg: dict[str, Any]) -> l
         first = members[0]
         severity = min((i.severity for i in members), key=lambda s: RANK.get(s, 99))
         places = list(dict.fromkeys(p for p in (place_of(i) for i in members) if p != "-")) or ["-"]
-        item = Item(title=f"[{first.rule_id}] {first.title}", severity=severity, what=_short(first.detail, 200),
+        item = Item(title=f"[{first.rule_id}] {first.title}", severity=severity, what=_full(first.detail),
                     count=len(members), place=places[0] + (f" ほか {len(places) - 1} か所" if len(places) > 1 else ""),
                     places=places, issues=members, key=key)
         if key[0] == "button":
@@ -391,7 +398,7 @@ def _stall_numbers(st: Stall, log: Log | None) -> list[str]:
     out = []
     if st.ops:
         out.append(f"操作: {st.ops} 回（押しても反応しなかった {st.no_response} 回）")
-        out.append("多かった操作: " + "、".join(f"`{o}` ×{c}" for o, c in st.top_ops.most_common(5)))
+        out.append("多かった操作: " + "、".join(f"`{o}` ×{c}" for o, c in st.top_ops.most_common()))
     if st.reread or st.loads:
         out.append(f"読んだことのある本文を読み直した: {st.reread} 行、ロード: {st.loads} 回")
     if st.flow_new:
@@ -512,7 +519,7 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
     last = last_progress(events)
     if last is not None:
         d = last["data"]
-        out.append(f"- 最後に新しく届いたところ: 行 `{d.get('line_id')}`「{_short(d.get('text'))}」（{str(last['wall'])[11:16]}）")
+        out.append(f"- 最後に新しく届いたところ: 行 `{d.get('line_id')}`「{_full(d.get('text'))}」（{str(last['wall'])[11:16]}）")
     stalls = find_stalls(events, float(cfg["stall_report_sec"])) if events else []
     if stalls:
         st = max(stalls, key=lambda s: s.sec)
@@ -564,10 +571,10 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
         if it.issues:
             out.append("- 検出:")
             for i in it.issues:  # 省かずに全部並べる（省くと、どの検出が起きたかを読む人が確かめられない）
-                line = f"  - {i.wall[11:19]}（起動 #{i.launch}）{place_of(i)}: {_short(i.detail, 100)}"
+                line = f"  - {i.wall[11:19]}（起動 #{i.launch}）{place_of(i)}: {_full(i.detail)}"
                 err = error_before(i)
                 if err is not None:
-                    line += f"。直前のエラーログ: {_short(err.detail, 80)}"
+                    line += f"。直前のエラーログ: {_full(err.detail)}"
                 if i.evidence.get("recent"):
                     line += "。直前の操作: " + " → ".join(f"`{r}`" for r in i.evidence["recent"][-5:])
                 out.append(line)

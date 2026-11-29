@@ -186,6 +186,11 @@ def test_item_lists_every_issue_and_answer(tmp_path):
     assert not re.search(r"ほか \d|、ほか）", text)
     assert text.count("Warning: Failed A") >= 8 and "Failed A7" in text
     assert "カード #6 ×1" in text and "「質問」手順 6（手順6） 1 回" in text
+    # 本文・検出の文面は、項目の節で字数で切らない
+    long = "あ" * 80
+    _write(tmp_path, [_ev(0, "launch"), _ev(1, "line", "game", line_id="s:1", text=long), _ev(2, "heartbeat")])
+    text = render(_summary(), [_issue("V-08", "minor", "検出の文面" + "い" * 150 + "\n  at Stack.Trace", 1)], tmp_path)
+    assert f"「{long}」" in text and "検出の文面" + "い" * 150 in text and "Stack.Trace" not in _section(text, 1).split("- 検出:")[1].split("\n- ")[0]
 
 
 def test_stall_answers_say_the_profile_at_was_too_far(tmp_path):
@@ -237,7 +242,8 @@ def test_no_items_and_table_safe_text(tmp_path):
     issues[0].title = "題|縦線"
     text = render(_summary(), issues, tmp_path)
     assert "題\\|縦線" in _table(text)
-    assert "x" * 201 not in text.split("## ランの情報")[0]
+    # 表のセルは短くし、項目の節には文面を字数で切らずに全部出す（レポートだけで何が起きたか分かるように）
+    assert "x" * 121 not in _table(text) and "x" * 300 in text.split("## ランの情報")[0]
 
 
 def test_summary_says_how_the_run_was_stopped(tmp_path):
