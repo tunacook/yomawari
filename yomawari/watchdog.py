@@ -55,7 +55,9 @@ from .sensors.savefile import SaveFileWatch
 from .state import GameState
 from .sensors.crash import watch_crash_dir
 from .sensors.logtail import InvalidRecord, Record, UnityEntry, YomawariRecord, tail_file
+from .sensors.frames import watch_frames
 from .sensors.process import watch_process
+from .sensors.screen import Shot
 from .supervisor import child_state_path
 
 StatusCallback = Callable[[dict[str, Any]], None]
@@ -109,7 +111,7 @@ def _optional(platform: Platform, name: str) -> Callable[..., Any] | None:
 # 再起動の前に残す状況（snapshot.py）に入れる、直前のイベントの数
 SNAPSHOT_EVENTS = 80
 # 直前のイベントに入れない種類（毎秒来るもの）
-_SNAPSHOT_SKIP = ("heartbeat", "proc_stats", "issue")
+_SNAPSHOT_SKIP = ("heartbeat", "proc_stats", "issue", "frame")
 
 
 class Harness:
@@ -467,6 +469,16 @@ class Harness:
             self._session_fuzz = FuzzSession(self._fuzz, self.state, pointer, self._publish, launch, self._on_expect_exit,
                                              first=launch == self._first_launch)
             self._fuzz_task = asyncio.create_task(self._session_fuzz.loop(stop))
+            thumb = _optional(self.platform, "capture_thumb")
+            if thumb is not None and float(s["frame_sample_sec"]) > 0:
+                fw, fh = int(s["frame_width"]), int(s["frame_height"])
+
+                def capture() -> Shot | None:
+                    rect = pointer.peek()  # 撮るたびに描画領域を取り直す（ウィンドウが動いた・見えないなど）
+                    return None if rect is None else thumb(rect, fw, fh)
+                tasks.append(asyncio.create_task(
+                    watch_frames(capture, self._publish, launch, stop, float(s["frame_sample_sec"]),
+                                 float(s["frame_uniform_tol"]))))
             self._fuzz_task.add_done_callback(lambda task: self._on_fuzz_done(task, launch))
             tasks.append(self._fuzz_task)
         reason = "deadline"

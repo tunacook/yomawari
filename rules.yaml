@@ -245,6 +245,21 @@ rules:
       idle_sec: 600
       heartbeat_alive_sec: 3
 
+  - id: V-01
+    severity: major
+    title: 画面が黒・単色のまま
+    description: >-
+      ゲームの画面が、黒か 1 色だけ（frame の uniform が uniform_share 以上）の状態で min_sec 以上続いた。
+      描くものが出ない（背景・立ち絵・本文の窓の読み込みに失敗した、カメラが何も写していない）印。
+      暗転・遷移（transition）のあいだ、セーブのロードのあいだ、起動してからゲームが最初の本文か画面を出すまで
+      （スプラッシュなど）は数えない。ウィンドウが前面にない・画面に出ていない・画面のロック中・画面が消えているあいだも数えない
+      （ほかのアプリや消えた画面を撮っている）。意図して黒く止める演出は、プロファイルの [rules.V-01] ignore_lines に
+      本文の行か scene（ワイルドカード可）を書くと数えない。同じ本文の行では起動ごとに 1 件
+    params:
+      min_sec: 3
+      uniform_share: 0.98
+      ignore_lines: []
+
   - id: V-03
     severity: major
     title: ウィンドウが見えない・前面に戻らない

@@ -102,6 +102,17 @@ class Pointer:
             area = self._fit(info.bounds, area, self._visible)
         return area
 
+    def peek(self) -> ScreenRect | None:
+        """いまの描画領域（スクリーンのポイント）。ウィンドウが見えない・解像度がまだ分からないなら None。
+        area と違い、見える範囲に戻すドラッグも、覚えている見える範囲の更新もしない（画面を撮るスレッドから呼ぶため）。"""
+        info = self.platform.window_info(self.pid)
+        if info is None or not info.on_screen:
+            return None
+        try:
+            return self._client(info.bounds).rect
+        except PointerError:
+            return None
+
     def _client(self, bounds: ScreenRect) -> ClientArea:
         res = self.state.resolution
         if not res or not res.get("w") or not res.get("h"):
