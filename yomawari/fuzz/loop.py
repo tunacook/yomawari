@@ -586,6 +586,9 @@ class FuzzSession:
         # 選んだ選択肢（選択肢の本文の並び → 押した操作と、そのときまでに来た scene の数）。選んだあと scene が変わって、
         # ロードせずに同じ選択肢へ戻ってきたら、その選択肢は回り道（バッドエンドなど）として巻き戻しに数える（_choice_back）
         self._choice_picks: dict[str, tuple[Press, int]] = {}
+        # 新しいところに届いてから、同じ本文の行に着いた回数（輪に入ったかを見る。_loop_check）
+        self._loop_hits: Counter[str] = Counter()
+        self._loop_explore = False  # 輪に入ったので「画面を見て回る」にした（新しいところに届いたら戻す）
         self._scenes = 0
         self._play_start = 0  # このプレイを始めたときに届いていた本文・scene・選択肢の数
         # 再起動の前に抜け出す操作を試している間: {"rule", "left", "since", "ops", "on_fail"}
@@ -769,10 +772,43 @@ class FuzzSession:
             if self.run.save_first_until is not None:
                 self.run.save_first_until = None
                 self.run.notes.append(f"終了ボタンを試す前にセーブした（{d.get('slot')}、起動 #{self.launch}）")
-        if place is not None and self.run.experience.reach(place):
+        new = place is not None and self.run.experience.reach(place)
+        if new:
             self._credit("progress")
         elif ev.kind == "load" and d.get("phase") == "start":
             self._credit("rewind")
+        if place is not None:
+            self._loop_check(place, new, ev.kind == "line")
+
+    def _loop_check(self, place: str, new: bool, line: bool) -> None:
+        """新しい本文・scene・選択肢に届かないまま、同じ本文の行に loop_repeat 回着いたら、輪に入ったとみなす。
+        「本編を進める」のプレイなら「画面を見て回る」にして、寄り道（メニュー・一覧など）で輪を抜ける手を探す。
+
+        条件を満たすまで自動でバッドエンドに戻すゲームでは、バッドエンドの終わりのボタンで条件の手前に戻り、読み進めると
+        また同じバッドエンドに入る。選択肢も質問もないので、選択肢の回り道（_choice_back）や質問の時間切れでは抜けられず、
+        寄り道を減らす「本編を進める」のままだと、条件を満たしに行く操作（回想を読むなど）をほとんど選ばない
+        （同じバッドエンドを 300 回あまり、112 分くり返した）。新しいところに届いたら「本編を進める」に戻す。
+        流れ（質問に答えるなど）のあいだは数えず、流れが始まったら数え直す（_note_flow）。"""
+        run = self.run
+        if new:
+            self._loop_hits.clear()
+            if self._loop_explore:
+                self._loop_explore = False
+                if run.intent == "explore" and run.burst is None and float(self.cfg["intent_progress"]) > 0:
+                    self._set_intent("progress", "輪を抜けて新しいところに届いた")
+            return
+        limit = int(self.cfg["loop_repeat"])
+        if not line or limit <= 0 or run.flow.active is not None:
+            return
+        self._loop_hits[place] += 1
+        if self._loop_hits[place] < limit or run.intent != "progress" or run.burst is not None:
+            return
+        self._loop_hits.clear()
+        self._loop_explore = True
+        where = place.split(":", 1)[1]
+        run.notes.append(f"新しいところに届かないまま、同じ本文の行 `{where}` に {limit} 回着いたので、輪に入ったとみなし、"
+                         f"プレイの目的を「画面を見て回る」にした（起動 #{self.launch}。新しいところに届いたら「本編を進める」に戻す）")
+        self._set_intent("explore", f"同じ本文の行 `{where}` に {limit} 回着いた（輪に入った）")
 
     def _choice_back(self, place: str) -> None:
         """選んだ選択肢のあと、scene が変わってからロードせずに同じ選択肢へ戻ってきた: その選択肢は回り道。
@@ -1680,6 +1716,10 @@ class FuzzSession:
         """流れを始めた・手順を進めたことを events.jsonl に残す（「ハーネスの記録」には、ランの終わりにまとめて書く）。"""
         tracker = self.run.flow
         step = tracker.step
+        if after[0] and not before[0]:
+            # 流れ（質問に答える・回想を読むなど）が始まったら、輪の数え直し。質問は外れのたびに同じ行に戻るが、
+            # 答えを探しているあいだは輪ではない（答えられない質問は flow_question_max_sec で離れる）
+            self._loop_hits.clear()
         self.publish(Event("harness", "flow", {
             "flow": after[0], "step": after[1] + 1 if after[0] else None,
             "note": step.note if step else None, "from": {"flow": before[0], "step": before[1] + 1},

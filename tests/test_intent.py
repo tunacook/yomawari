@@ -143,3 +143,52 @@ def test_recover_step_tries_escape_ops():
     assert driver.calls
     asyncio.run(s._recover_step())
     assert failed == [True]
+
+
+def test_loop_without_new_places_switches_to_explore_and_back():
+    # 条件を満たすまで自動でバッドエンドに戻すゲームで、同じバッドエンドを 300 回あまりくり返した。
+    # 新しいところに届かないまま同じ本文の行に loop_repeat 回着いたら、「画面を見て回る」にして寄り道で抜ける手を探す
+    s, st, run, events = _session(cfg={**CFG, "intent_progress": 1.0, "intent_explore": 0.0, "loop_repeat": 3})
+    assert run.intent == "progress"
+    for n in range(3):  # 1 回目は新しい本文・scene、2 回目から同じところ
+        _game(s, st, "line", line_id="main/s1:1", text="a")
+        _game(s, st, "scene", name="ending/x")
+        _game(s, st, "line", line_id="ending/x:1", text="b")
+        assert run.intent == "progress"
+    _game(s, st, "line", line_id="main/s1:1", text="a")  # 新しいところに届かないまま、同じ行に 3 回着いた
+    assert run.intent == "explore"
+    assert any("同じ本文の行 `main/s1:1` に 3 回着いた" in n and "画面を見て回る" in n for n in run.notes)
+    # 見て回るあいだに新しいところに届いたら、「本編を進める」に戻す
+    _game(s, st, "line", line_id="main/s1:3", text="c")
+    assert run.intent == "progress"
+    assert [e.data["intent"] for e in events if e.kind == "intent"] == ["progress", "explore", "progress"]
+
+
+def test_loop_is_ignored_when_new_places_come_between_or_disabled():
+    # 同じ行に何度着いても、そのあいだに新しいところに届いていれば輪ではない。loop_repeat が 0 なら見ない
+    s, st, run, _ = _session(cfg={**CFG, "intent_progress": 1.0, "intent_explore": 0.0, "loop_repeat": 3})
+    for n in range(6):
+        _game(s, st, "line", line_id="main/s1:1", text="a")
+        _game(s, st, "line", line_id=f"main/s1:{10 + n}", text="new")
+    assert run.intent == "progress"
+    s, st, run, _ = _session(cfg={**CFG, "intent_progress": 1.0, "intent_explore": 0.0, "loop_repeat": 0})
+    for _ in range(10):
+        _game(s, st, "line", line_id="main/s1:1", text="a")
+    assert run.intent == "progress"
+
+
+def test_question_that_comes_back_after_a_wrong_answer_is_not_a_loop():
+    # 質問は外れのたびに同じ行に戻る。流れ（質問に答える）が始まるたびに数え直すので、輪とみなさない
+    from yomawari.fuzz.flow import FlowTracker, parse_flows
+    s, st, run, _ = _session(cfg={**CFG, "intent_progress": 1.0, "intent_explore": 0.0, "loop_repeat": 3})
+    run.flow = FlowTracker(parse_flows([{"name": "質問", "start": {"choices": True},
+                                         "steps": [{"choose": True, "note": "選ぶ"}]}]))
+    items = [{"id": "a", "text": "はい", "rect": [0.4, 0.4, 0.6, 0.5]}, {"id": "b", "text": "いいえ", "rect": [0.4, 0.5, 0.6, 0.6]}]
+    for _ in range(6):
+        _game(s, st, "line", line_id="main/s1:5", text="どっち？")
+        _game(s, st, "choices", items=items)
+        s._apply_flow(normal_candidates(st, Guard({}), s.cfg["weights"], False), 0.0)  # 流れが始まる
+        assert run.flow.active is not None
+        _game(s, st, "choices", items=[])
+        s._apply_flow(normal_candidates(st, Guard({}), s.cfg["weights"], False), 0.0)  # 選択肢が消えて流れを終える
+    assert run.intent == "progress"
