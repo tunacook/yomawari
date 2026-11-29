@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+import shutil
 from typing import Any
 
 from ..config import FUZZ_DEFAULTS
@@ -73,7 +74,7 @@ def _error_before(issue: Issue, issues: list[Issue], window: float) -> Issue | N
     return max(near, key=lambda pair: pair[0])[1] if near else None
 
 
-def render(summary: RunSummary, issues: list[Issue], run_dir: Path) -> str:
+def render(summary: RunSummary, issues: list[Issue], run_dir: Path, files: dict[str, str] | None = None) -> str:
     """report.md の中身。先頭に「まとめ」「やること」と項目ごとの節（post/digest.py）、そのあとにランの情報・性能・
     一度も反応しなかったボタン・実行環境を置く（DESIGN.md §12「レポート構成」）。"""
     cfg = {**{k: v for k, v in FUZZ_DEFAULTS.items() if k.startswith("report_") or k == "stall_report_sec"},
@@ -91,7 +92,7 @@ def render(summary: RunSummary, issues: list[Issue], run_dir: Path) -> str:
     prev = load_previous(run_dir, summary.build_name)
     out += render_top(items, events, summary.duration_sec, summary.launches, summary.restarts, stopped, cfg,
                       lambda i: _error_before(i, issues, window), summary.interrupted,
-                      prev.items if prev is not None else None)
+                      prev.items if prev is not None else None, files)
 
     out += ["## ランの情報", "", "| 項目 | 値 |", "|---|---|"]
     out += [
@@ -171,6 +172,14 @@ def _stopped(summary: RunSummary) -> str:
 
 
 def write_report(summary: RunSummary, issues: list[Issue], run_dir: Path) -> Path:
+    """report.md と、レポートからリンクする長い経過のファイル（timeline/）を書く。作り直すときに前の経過が残らないよう、
+    timeline/ は書く前に消す。"""
+    files: dict[str, str] = {}
+    text = render(summary, issues, run_dir, files)
+    shutil.rmtree(run_dir / "timeline", ignore_errors=True)
+    for name, body in files.items():
+        (run_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (run_dir / name).write_text(body, encoding="utf-8")
     path = run_dir / "report.md"
-    path.write_text(render(summary, issues, run_dir), encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     return path
