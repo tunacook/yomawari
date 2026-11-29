@@ -386,6 +386,31 @@ class MacPlatform:
             Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img), Quartz.CGImageGetBytesPerRow(img), bytes(data),
         )
 
+    def capture_thumb(self, rect: ScreenRect, w: int, h: int) -> Shot | None:
+        """画面の rect を、w x h ピクセルに縮めて撮る。並びは BGRA。縮めるのは CoreGraphics に任せる（Python で
+        全部のピクセルを見ないため。この Mac で 1 回 40 ms ほど）。画面収録の権限がなければ None。"""
+        import Quartz
+
+        img = Quartz.CGWindowListCreateImage(
+            Quartz.CGRectMake(rect.x, rect.y, rect.w, rect.h),
+            Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID, Quartz.kCGWindowImageNominalResolution,
+        )
+        if img is None:
+            return None
+        ctx = Quartz.CGBitmapContextCreate(
+            None, w, h, 8, w * 4, Quartz.CGColorSpaceCreateDeviceRGB(),
+            Quartz.kCGImageAlphaPremultipliedFirst | Quartz.kCGBitmapByteOrder32Little,
+        )
+        if ctx is None:
+            return None
+        Quartz.CGContextSetInterpolationQuality(ctx, Quartz.kCGInterpolationLow)
+        Quartz.CGContextDrawImage(ctx, Quartz.CGRectMake(0, 0, w, h), img)
+        out = Quartz.CGBitmapContextCreateImage(ctx)
+        if out is None:
+            return None
+        data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(out))
+        return Shot(w, h, Quartz.CGImageGetBytesPerRow(out), bytes(data))
+
     def read_text(self, shot: Shot) -> list[tuple[str, float, tuple[float, float, float, float]]] | None:
         """Vision（macOS 標準の文字認識）で、撮った画像の文字を読む。ネットワークには出さない。"""
         try:

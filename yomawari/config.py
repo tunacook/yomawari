@@ -40,6 +40,11 @@ SENSOR_DEFAULTS: dict[str, Any] = {
     "process_poll_sec": 1.0,
     "crash_poll_sec": 2.0,
     "tick_sec": 0.5,
+    # 画面を小さく撮って frame イベントにする間隔（表示の異常の検出 V-01 などが使う）。0 で撮らない
+    "frame_sample_sec": 1.0,
+    "frame_width": 96,  # 小さく撮る絵の大きさ（ピクセル）
+    "frame_height": 54,
+    "frame_uniform_tol": 0.04,  # 単色とみなす色の幅（0〜1。frame の uniform）
 }
 
 # [fuzz] の既定値（DESIGN.md §9）。yomawari.example.toml と揃える

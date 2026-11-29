@@ -8,6 +8,7 @@ R 系（パフォーマンス）は detect/perf.py の PerfMonitor でまとめ�
 from __future__ import annotations
 
 import math
+from fnmatch import fnmatchcase
 import re
 from collections import deque
 from collections.abc import Callable
@@ -1577,6 +1578,87 @@ class LocaleTextDetector(Detector):
         )]
 
 
+class UniformScreenDetector(Detector):
+    """V-01: 画面が黒・単色のまま min_sec 以上続いた（ハーネスが小さく撮った frame の uniform で見る）。"""
+
+    def __init__(self, rule: Rule) -> None:
+        super().__init__(rule)
+        self.min_sec = float(rule.param("min_sec"))
+        self.share = float(rule.param("uniform_share"))
+        self.ignore = [str(p) for p in rule.param("ignore_lines")]
+        self.reset_launch()
+
+    def reset_launch(self) -> None:
+        self.shown = False  # 起動してから、ゲームが本文か画面を出した
+        self.transitions: set[str] = set()
+        self.loading = False
+        self.away = False  # ウィンドウが前面にない・見えない、画面のロック・消灯中
+        self.line: str | None = None
+        self.scene: str | None = None
+        self.since: tuple[float, str] | None = None  # 単色が始まった frame
+        self.fired: set[str] = set()
+
+    def _place(self) -> str:
+        return self.line or (f"scene:{self.scene}" if self.scene else "-")
+
+    def _ignored(self) -> bool:
+        return any(fnmatchcase(x, p) for p in self.ignore for x in (self.line, self.scene) if x)
+
+    def on_event(self, ev: Event) -> list[Issue]:
+        d = ev.data
+        if ev.kind == "launch":
+            self.reset_launch()
+            return []
+        if ev.source == "game":
+            if ev.kind in ("line", "menu", "choices"):
+                self.shown = True
+            if ev.kind == "line" and d.get("line_id") is not None:
+                self.line = str(d.get("line_id"))
+            elif ev.kind == "scene" and d.get("name"):
+                self.scene, self.line = str(d.get("name")), None
+            elif ev.kind == "transition":
+                name = str(d.get("name"))
+                if d.get("phase") == "start":
+                    self.transitions.add(name)
+                else:
+                    self.transitions.discard(name)
+                self.since = None
+            elif ev.kind == "load":
+                self.loading = d.get("phase") == "start"
+                self.since = None
+            return []
+        if ev.kind == "proc_stats":
+            sysd = d.get("sys") or {}
+            self.away = bool(sysd.get("locked") or sysd.get("asleep") or sysd.get("front") is False
+                             or sysd.get("on_screen") is False)
+            if self.away:
+                self.since = None
+            return []
+        if ev.kind != "frame":
+            return []
+        uniform = d.get("uniform")
+        if (uniform is None or uniform < self.share or not self.shown or self.transitions or self.loading or self.away
+                or self._ignored()):
+            self.since = None
+            return []
+        if self.since is None:
+            self.since = (ev.t, ev.wall)
+            return []
+        place = self._place()
+        if ev.t - self.since[0] < self.min_sec or place in self.fired:
+            return []
+        self.fired.add(place)
+        color = d.get("color") or [0, 0, 0]
+        what = "黒" if max(color) <= 16 else "単色（#{:02x}{:02x}{:02x}）".format(*color)
+        sec = ev.t - self.since[0]
+        where = f"`{self.line}`" if self.line else (f"scene `{self.scene}`" if self.scene else "場所の分からないところ")
+        return [self.issue(
+            f"{where}で、画面が{what}のまま {sec:.0f} 秒続きました（画面の {uniform:.0%} が同じ色）",
+            key=place, launch=ev.launch, t=self.since[0], wall=self.since[1],
+            line_id=self.line, scene=self.scene, color=color, uniform=uniform, sec=round(sec, 1),
+        )]
+
+
 DETECTORS: dict[str, Callable[[Rule], Detector]] = {
     "C-01": ProcessExitDetector,
     "C-02": CrashDumpDetector,
@@ -1586,6 +1668,7 @@ DETECTORS: dict[str, Callable[[Rule], Detector]] = {
     "H-01": HeartbeatDetector,
     "L-04": WarningFloodDetector,
     "L-05": SeqGapDetector,
+    "V-01": UniformScreenDetector,
     "V-05": OffscreenDetector,
     "S-01": ResponseCheckDetector,
     "S-02": AdvanceStallDetector,

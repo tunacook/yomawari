@@ -1,0 +1,114 @@
+"""V-01（画面が黒・単色のまま）と、画面を小さく撮る frame イベント（sensors/frames.py）。"""
+
+import asyncio
+import dataclasses
+
+from yomawari.detect.engine import Engine
+from yomawari.events import Event
+from yomawari.sensors.frames import frame_stats, watch_frames
+from yomawari.sensors.screen import Shot
+
+
+def ev(kind, t, source="game", **data):
+    return Event(source, kind, data, launch=0, t=t, wall=f"w{t}")
+
+
+def frame(t, uniform=1.0, color=(0, 0, 0)):
+    return ev("frame", t, source="screen", uniform=uniform, color=list(color), mean=0.0, std=0.0, diff=0.0)
+
+
+def run(e, events):
+    out = []
+    for x in sorted(events, key=lambda x: x.t):
+        out += e.feed(x)
+    return out
+
+
+def shot(pixels, w, h):
+    """pixels: [(R, G, B)] を BGRA の Shot に。"""
+    data = bytearray()
+    for r, g, b in pixels:
+        data += bytes([b, g, r, 255])
+    return Shot(w, h, w * 4, bytes(data))
+
+
+def test_frame_stats_uniform_color_and_diff():
+    black = shot([(0, 0, 0)] * 16, 4, 4)
+    data, lum = frame_stats(black, None, 0.04)
+    assert data["uniform"] == 1.0 and data["color"] == [0, 0, 0] and data["mean"] == 0.0 and data["diff"] is None
+    # 4 分の 1 が白: 単色の割合は 0.75、前の黒との差は明るさの平均
+    mixed = shot([(255, 255, 255)] * 4 + [(0, 0, 0)] * 12, 4, 4)
+    data, _ = frame_stats(mixed, lum, 0.04)
+    assert data["uniform"] == 0.75 and data["color"] == [0, 0, 0] and data["diff"] == 0.25
+    # 色の幅（tol）の内側の揺れは同じ色
+    data, _ = frame_stats(shot([(10, 200, 30)] * 15 + [(14, 196, 30)], 4, 4), None, 0.04)
+    assert data["uniform"] == 1.0 and data["color"] == [10, 200, 30]
+
+
+def test_watch_frames_publishes_and_skips_failed_captures():
+    shots = [shot([(0, 0, 0)] * 4, 2, 2), None, shot([(0, 0, 0)] * 4, 2, 2), shot([(0, 0, 0)] * 4, 2, 2)]
+    out = []
+
+    async def main():
+        stop = asyncio.Event()
+
+        def capture():
+            if not shots:
+                stop.set()
+                return None
+            return shots.pop(0)
+        await watch_frames(capture, out.append, 0, stop, 0.0, 0.04)
+    asyncio.run(main())
+    # 撮れなかった回は出さず、そのあとは前と比べない
+    assert [e.kind for e in out] == ["frame"] * 3 and [e.data["diff"] for e in out] == [None, None, 0.0]
+    assert out[0].source == "screen" and out[0].data["size"] == [2, 2]
+
+
+def test_v01_black_screen_lasting(repo_rules):
+    e = Engine({"V-01": repo_rules["V-01"]})
+    events = [ev("launch", 0, source="harness"), ev("line", 1, line_id="main/a:3", text="x")]
+    events += [frame(t) for t in range(2, 10)]
+    issues = run(e, events)
+    assert [(i.rule_id, i.severity, i.evidence["line_id"]) for i in issues] == [("V-01", "major", "main/a:3")]
+    assert "`main/a:3`で、画面が黒のまま 3 秒続きました" in issues[0].detail
+    # 同じ行では起動ごとに 1 件。起動し直したらまた出す
+    assert run(e, [frame(t) for t in range(10, 20)]) == []
+    again = run(e, [ev("launch", 20, source="harness"), ev("line", 21, line_id="main/a:3", text="x")]
+                + [frame(t) for t in range(22, 27)])
+    assert len(again) == 1
+
+
+def test_v01_short_or_colored_or_not_uniform(repo_rules):
+    e = Engine({"V-01": repo_rules["V-01"]})
+    base = [ev("launch", 0, source="harness"), ev("line", 1, line_id="a:1", text="x")]
+    # 2 秒で戻った・単色でない（本文の窓が出ている）は出さない
+    events = base + [frame(2), frame(3), frame(4), frame(5, uniform=0.6), frame(6), frame(7, uniform=0.9), frame(8)]
+    assert run(e, events) == []
+    # 黒でない単色は色を書く
+    e = Engine({"V-01": repo_rules["V-01"]})
+    issues = run(e, base + [frame(t, color=(255, 255, 255)) for t in range(2, 7)])
+    assert "単色（#ffffff）" in issues[0].detail
+
+
+def test_v01_skips_transition_load_boot_away_and_ignored(repo_rules):
+    def fresh(rules=None):
+        rule = repo_rules["V-01"]
+        return Engine({"V-01": dataclasses.replace(rule, params={**rule.params, **(rules or {})})})
+    blacks = [frame(t) for t in range(2, 10)]
+    # 起動してから、ゲームが本文か画面を出すまで（スプラッシュ）は数えない
+    assert run(fresh(), [ev("launch", 0, source="harness")] + blacks) == []
+    shown = [ev("launch", 0, source="harness"), ev("line", 1, line_id="a:1", text="x")]
+    # 暗転・遷移とセーブのロードのあいだは数えない
+    assert run(fresh(), shown + [ev("transition", 1.5, name="fade", phase="start")] + blacks) == []
+    assert run(fresh(), shown + [ev("load", 1.5, slot="s", phase="start")] + blacks) == []
+    # ロードが終わったら数える
+    assert len(run(fresh(), shown + [ev("load", 1.5, slot="s", phase="start"), ev("load", 5.5, slot="s", phase="end")]
+                   + blacks)) == 1
+    # ウィンドウが前面にない・画面が消えているあいだは数えない
+    away = ev("proc_stats", 1.5, source="proc", sys={"front": False})
+    assert run(fresh(), shown + [away] + blacks) == []
+    asleep = ev("proc_stats", 1.5, source="proc", sys={"asleep": True})
+    assert run(fresh(), shown + [asleep] + blacks) == []
+    # プロファイルの ignore_lines に書いた行・scene は数えない
+    assert run(fresh({"ignore_lines": ["a:*"]}), shown + blacks) == []
+    assert run(fresh({"ignore_lines": ["ending/*"]}), shown + [ev("scene", 1.5, name="ending/x")] + blacks) == []
