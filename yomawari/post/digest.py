@@ -442,7 +442,7 @@ def _stall_items(stalls: list[Stall], log: Log | None, cfg: dict[str, Any]) -> l
         if log is not None:
             lo, hi = log.between(st.start_wall, st.end_wall)
             item.timeline = timeline(log, max(0, lo - 1), hi, 0)
-            item.timeline_label = "区間の始めと終わり"
+            item.timeline_label = "進めなかった区間"
         items.append(item)
     if short:
         total = sum(s.sec for s in short)

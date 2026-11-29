@@ -177,6 +177,12 @@ def test_long_stall_is_an_item_with_answers_and_short_ones_are_merged(tmp_path):
     assert "正解 1 回" not in sec and "正解（先へ進んだ）" not in text
     assert "流れの手順に入った回数: 「質問」手順 1（一覧を開く） 3 回" in sec
     assert "答えた: カード #2" in sec  # 経過にも出る
+    assert "- 経過（進めなかった区間）:" in sec
+    # 長い区間は、始めと終わりだけを節に載せる。見出しに「始めと終わり」を重ねない
+    write_report(_summary(report_cfg={"stall_report_sec": 300, "report_stall_item_sec": 1000,
+                                      "report_timeline_lines": 6}), [], tmp_path)
+    sec = _section((tmp_path / "report.md").read_text(encoding="utf-8"), 1)
+    assert "- 経過（進めなかった区間。始めと終わり）:" in sec and "始めと終わり。始めと終わり" not in sec
     assert "- いちばん長く進めなかった区間: 33 分（ランの 56%）、`s:5` から" in text
     # 操作しないモードでは、進まないのが正常
     assert "分進めなかった" not in _table(render(_summary(mode="aging", report_cfg={"stall_report_sec": 300}), [], tmp_path))
