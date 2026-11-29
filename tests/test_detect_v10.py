@@ -77,6 +77,20 @@ def test_v10_skips_explained_or_animated_changes(repo_rules):
     assert run(ignored, BASE + quiet + change) == []
 
 
+def test_v10_skips_changes_while_the_game_waits(repo_rules):
+    """ゲームが wait で秒数を決めて待つあいだ（通知を順に入れ替えて見せるなど）は、何か起きているとみなす。"""
+    late = [frame(t) for t in range(2, 12)] + [frame(12, 0.05, 0.6), frame(13), frame(14)]
+    # 1 秒目から 9 秒待つ: 10 秒目まで待っていて、12 秒目の変化は待ち終わりから quiet_sec（2 秒）経っていない
+    assert run(Engine({"V-10": repo_rules["V-10"]}), BASE + [ev("command", 1, name="wait", target="9.0")] + late) == []
+    # 待ち終わってから quiet_sec より後の変化は数える
+    later = [frame(t) for t in range(2, 16)] + [frame(16, 0.05, 0.6), frame(17), frame(18)]
+    assert len(run(Engine({"V-10": repo_rules["V-10"]}), BASE + [ev("command", 1, name="wait", target="9.0")]
+                   + later)) == 1
+    # 入力を待つ（秒数でない）ときは、画面が止まっているので延ばさない
+    assert len(run(Engine({"V-10": repo_rules["V-10"]}), BASE + [ev("command", 1, name="wait", target="i")]
+                   + late)) == 1
+
+
 def test_v10_once_per_line_per_launch(repo_rules):
     e = Engine({"V-10": repo_rules["V-10"]})
     events = BASE + [frame(t) for t in range(2, 6)] + [frame(6, 0.05, 0.6), frame(7), frame(8)]
