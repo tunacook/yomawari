@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import threading
 import time
@@ -26,26 +27,32 @@ def busy_since(t: float) -> bool:
         return _busy > 0 or _last_end >= t
 
 
-def chat_json(endpoint: str, model: str, prompt: str, schema: dict[str, Any], timeout: float) -> dict[str, Any]:
-    """prompt を送り、schema に沿った JSON の答えを返す。つながらない・答えが JSON でなければ OllamaError。"""
+def chat_json(endpoint: str, model: str, prompt: str, schema: dict[str, Any], timeout: float,
+              images: list[bytes] | None = None) -> dict[str, Any]:
+    """prompt（と画像 images。PNG などのバイト列）を送り、schema に沿った JSON の答えを返す。
+    つながらない・答えが JSON でなければ OllamaError。"""
     global _busy, _last_end
     with _busy_lock:
         _busy += 1
     try:
-        return _chat_json(endpoint, model, prompt, schema, timeout)
+        return _chat_json(endpoint, model, prompt, schema, timeout, images)
     finally:
         with _busy_lock:
             _busy -= 1
             _last_end = time.monotonic()
 
 
-def _chat_json(endpoint: str, model: str, prompt: str, schema: dict[str, Any], timeout: float) -> dict[str, Any]:
+def _chat_json(endpoint: str, model: str, prompt: str, schema: dict[str, Any], timeout: float,
+               images: list[bytes] | None = None) -> dict[str, Any]:
+    message: dict[str, Any] = {"role": "user", "content": prompt}
+    if images:
+        message["images"] = [base64.b64encode(b).decode("ascii") for b in images]
     try:
         r = httpx.post(
             f"{endpoint.rstrip('/')}/api/chat",
             json={
                 "model": model,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [message],
                 "format": schema,
                 "stream": False,
                 "options": {"temperature": 0},

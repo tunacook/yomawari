@@ -411,6 +411,19 @@ class MacPlatform:
         data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(out))
         return Shot(w, h, Quartz.CGImageGetBytesPerRow(out), bytes(data))
 
+    def shrink_png(self, path: Path, max_side: int) -> bytes | None:
+        """sips（macOS 標準）で、長い辺を max_side ピクセルに縮める。"""
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "s.png"
+            try:
+                r = subprocess.run(["sips", "-Z", str(max_side), str(path), "--out", str(out)],
+                                   capture_output=True, timeout=30)
+                return out.read_bytes() if r.returncode == 0 else None
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+
     def read_text(self, shot: Shot) -> list[tuple[str, float, tuple[float, float, float, float]]] | None:
         """Vision（macOS 標準の文字認識）で、撮った画像の文字を読む。ネットワークには出さない。"""
         try:
