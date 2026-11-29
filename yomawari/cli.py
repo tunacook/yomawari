@@ -674,12 +674,14 @@ def experience_forget(
     progress: bool = typer.Option(False, "--progress", help="進行につながった操作・巻き戻した操作だけ消す"),
     flow_wrong: bool = typer.Option(False, "--flow-wrong", help="ゲームの流れで外れと分かった答えだけ消す"),
     flow_right: bool = typer.Option(False, "--flow-right", help="ゲームの流れで正解と分かった答えだけ消す"),
+    looks: bool = typer.Option(False, "--looks",
+                               help="本文の行の絵（V-06 の基準。runs/_experience/<ゲーム>.looks/）だけ消す"),
     yes: bool = typer.Option(False, "--yes", "-y", help="確認せずに消す"),
 ) -> None:
-    """ランをまたいで覚えたこと（runs/_experience/<ゲーム>.json）を消す。消す前に .bak-<日時> に写す。
+    """ランをまたいで覚えたこと（runs/_experience/<ゲーム>.json と <ゲーム>.looks/）を消す。消す前に .bak-<日時> に写す。
 
     節を指定しなければ、すべて消す。ハーネスの仕様が変わったときや、ボタンの並びが変わるビルドで、覚えたことが
-    合わなくなったときに使う。"""
+    合わなくなったときに使う。絵や演出を大きく変えたビルドでは、--looks で本文の行の絵を覚え直す。"""
     cfg = _config(ctx)
     if game is None:
         b = cfg.resolve_build(build, None)
@@ -689,6 +691,18 @@ def experience_forget(
             raise typer.Exit(EXIT_HARNESS_ERROR)
         game = _game_name(load_spec(cfg, b).profile_path, b)
     path = experience_path(cfg.runs_dir, game)
+    looks_dir = path.with_suffix(".looks")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    if looks and not (roles or progress or flow_wrong or flow_right):
+        if not looks_dir.exists():
+            console.print(f"覚えた絵はありません: {looks_dir}")
+            return
+        console.print(f"消すもの: 本文の行の絵 {len(list(looks_dir.glob('*.bin')))} 行（{looks_dir}）")
+        if not _confirm(yes):
+            return
+        backup = _move_aside(looks_dir, stamp)
+        console.print(f"[green]消しました[/]: 本文の行の絵\n  消す前の写し: {backup}")
+        return
     if not path.exists():
         names = sorted(p.stem for p in path.parent.glob("*.json")) if path.parent.exists() else []
         console.print(f"覚えたことはありません: {path}")
@@ -704,14 +718,10 @@ def experience_forget(
         console.print(f"  {SECTIONS.get(key, key)}（{key}）: {sizes.get(key, 0)} 件")
     if not chosen:
         console.print("  （ファイルごと消します）")
-    if not yes:
-        if not stdin_is_tty():
-            err.print("[red]確認には対話入力が必要です。確認せずに消すなら --yes を付けてください[/]")
-            raise typer.Exit(EXIT_HARNESS_ERROR)
-        if Prompt.ask("消しますか", choices=["y", "n"], default="n") != "y":
-            console.print("消しませんでした")
-            return
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        if looks_dir.exists():
+            console.print(f"  本文の行の絵（{looks_dir}）も消します")
+    if not _confirm(yes):
+        return
     try:
         done = forget(path, chosen or None, stamp)
     except (OSError, ValueError) as e:
@@ -720,6 +730,32 @@ def experience_forget(
     what = "ファイルごと" if done.deleted else "、".join(f"{SECTIONS.get(k, k)} {n} 件" for k, n in done.removed.items())
     console.print(f"[green]消しました[/]: {what or '（該当する節はありませんでした）'}")
     console.print(f"  消す前の写し: {done.backup}")
+    if not chosen and looks_dir.exists():
+        backup = _move_aside(looks_dir, stamp)
+        console.print(f"  本文の行の絵も消しました。消す前の写し: {backup}")
+
+
+def _move_aside(d: Path, stamp: str) -> Path:
+    """d を <名前>.bak-<日時> に写す（同じ名前があれば _n を付ける）。"""
+    backup, n = d.with_name(f"{d.name}.bak-{stamp}"), 1
+    while backup.exists():
+        n += 1
+        backup = d.with_name(f"{d.name}.bak-{stamp}_{n}")
+    d.rename(backup)
+    return backup
+
+
+def _confirm(yes: bool) -> bool:
+    """消す前に確かめる。端末でなく --yes もなければ、止める。"""
+    if yes:
+        return True
+    if not stdin_is_tty():
+        err.print("[red]確認には対話入力が必要です。確認せずに消すなら --yes を付けてください[/]")
+        raise typer.Exit(EXIT_HARNESS_ERROR)
+    if Prompt.ask("消しますか", choices=["y", "n"], default="n") != "y":
+        console.print("消しませんでした")
+        return False
+    return True
 
 
 def main() -> None:

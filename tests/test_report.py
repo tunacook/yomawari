@@ -419,3 +419,10 @@ def test_stall_of_the_same_lines_over_and_over_is_the_harness_detour(tmp_path):
     flowed += [_ev(t, "line", "game", line_id="s:2", text="先"), _ev(t + 10, "heartbeat")]
     _write(tmp_path, flowed)
     assert "くり返した" not in _rows(render(_summary(report_cfg=cfg), [], tmp_path))[0]
+
+
+def test_looks_pair_is_shown_in_the_item(tmp_path):
+    # V-06 は、覚えた絵（基準）と今回の絵を並べた画像を節に貼る。人が見て、ずれているか決めるため
+    _write(tmp_path, [_ev(0, "launch"), _ev(1, "line", "game", line_id="s:1", text="x")])
+    sec = _section(render(_summary(), [_issue("V-06", "info", "ずれ", 2, looks_png="looks/000002_0.png")], tmp_path), 1)
+    assert "![基準と今回](looks/000002_0.png)" in sec

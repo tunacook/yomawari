@@ -260,6 +260,26 @@ rules:
       uniform_share: 0.98
       ignore_lines: []
 
+  - id: V-06
+    severity: info
+    title: 同じ本文の行で、前と違う絵が出た（候補）
+    description: >-
+      本文の行の絵を、ランをまたいで覚えた絵の中央値（基準）と比べ（sensors/looks.py の look_compare）、
+      次のどれかが、その行にいるあいだに consecutive 回続いた。絵全体が shift_px 以上ずれていて、ずらすと差が
+      shift_gain 倍以下に縮む（立ち絵・背景がずれた）。ずらさずに重ねた差が diff_mad 以上（違う絵が出た）。
+      今回だけ端が一様（カメラが切れて、端に何もない帯がある）。カメラの揺れ・パーティクルで 1 回だけ違うものは数えない。
+      絵や演出を変えたビルドでも出るので、異常かどうかは人が基準の絵と今回の絵を見て決める（候補）。
+      変えてよい行は、プロファイルの [rules.V-06] ignore_lines に本文の行か scene（ワイルドカード可）を書く。
+      同じ本文の行では起動ごとに 1 件。今回の画面の写しを残す（snapshot）
+    params:
+      snapshot: on_detect
+      shift_px: 2
+      shift_gain: 0.6
+      min_mad: 0.02
+      diff_mad: 0.12
+      consecutive: 2
+      ignore_lines: []
+
   - id: V-03
     severity: major
     title: ウィンドウが見えない・前面に戻らない

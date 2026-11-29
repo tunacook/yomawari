@@ -605,6 +605,9 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
                 out += ["- ログ抜粋:", "", "```text", str(first.evidence["log"]).rstrip("\n"), "```"]
             if first.evidence.get("dump"):
                 out.append(f"- クラッシュダンプ: `{first.evidence['dump']}`")
+            if first.evidence.get("looks_png"):
+                out += ["- 覚えた絵（基準、左）と今回の絵（右）。小さな灰色の絵で比べている:", "",
+                        f"  ![基準と今回]({first.evidence['looks_png']})"]
             snap = first.evidence.get("snapshot") or {}
             if snap:
                 links = [f"[画面]({snap['png']})"] if snap.get("png") else []

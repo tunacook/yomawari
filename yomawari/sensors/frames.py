@@ -60,9 +60,11 @@ async def watch_frames(
     stop: asyncio.Event,
     interval: float,
     tol: float,
+    on_shot: Callable[[Shot, dict[str, Any], float, int], None] | None = None,
 ) -> None:
     """interval 秒ごとに capture() で小さく撮り、frame イベントを出す。撮れなかった回（ウィンドウが見えない・
-    画面収録の権限がないなど）は出さず、次に撮れたときは前の絵と比べない（diff を None にする）。"""
+    画面収録の権限がないなど）は出さず、次に撮れたときは前の絵と比べない（diff を None にする）。
+    on_shot(絵, frame の数字, 時刻, 起動) を渡せば、frame を出したあとに呼ぶ（本文の行の絵を覚えて比べる。sensors/looks.py）。"""
     prev: list[float] | None = None
     while not stop.is_set():
         try:
@@ -74,7 +76,10 @@ async def watch_frames(
         else:
             data, prev = frame_stats(shot, prev, tol)
             data["size"] = [shot.width, shot.height]
-            publish(Event("screen", "frame", data, launch))
+            ev = Event("screen", "frame", data, launch)
+            publish(ev)
+            if on_shot is not None:
+                on_shot(shot, data, ev.t, launch)
         try:
             await asyncio.wait_for(stop.wait(), interval)
         except asyncio.TimeoutError:
