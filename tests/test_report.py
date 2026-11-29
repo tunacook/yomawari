@@ -373,17 +373,49 @@ def test_stall_of_rereading_is_the_harness_detour():
     from yomawari.post.nextstep import for_stall
     from yomawari.post.stalls import Stall
 
-    cfg = {"report_detour_reread_share": 0.8, "report_detour_min_loads": 3}
+    cfg = {"report_detour_reread_share": 0.8, "report_detour_min_loads": 3, "report_loop_min_repeats": 20}
     st = Stall("s", "e", 7440, 0, "a", "a:1", "", "`advance` のあと、新しいところへ進んだ", reread=3888, loads=21, flow_new=96)
     short, long, detour = for_stall(st, cfg)
     assert detour and short.startswith("ゲーム側は対応不要") and "ロードを 21 回" in long
     # 進めなくなる検出があれば、そちらを先に見る。重いフレーム・警告は区間の原因にならないので見ない
     st.issues = Counter({"R-07": 5, "S-02": 1})
     short, _, detour = for_stall(st, cfg)
-    assert not detour and short == "このあいだの検出（S-02）を先に見る"
+    assert detour is None and short == "このあいだの検出（S-02）を先に見る"
     st.issues = Counter({"R-07": 5})
     assert for_stall(st, cfg)[2]
     # 読み直しが少なければ遠回りとしない
     st.reread, st.flow_new = 100, 400
     short, _, detour = for_stall(st, cfg)
-    assert not detour and short == "経過を見て、進めなかった理由を判断する"
+    assert detour is None and short == "経過を見て、進めなかった理由を判断する"
+
+
+def test_stall_of_the_same_lines_over_and_over_is_the_harness_detour(tmp_path):
+    # 条件を満たすまで自動でバッドエンドに戻すゲームで、同じバッドエンドを 300 回あまりくり返した。ロードはほとんどしないので、
+    # 読み直しとロードの条件にはかからない。流れの外で同じ行を何度も読み直していれば、ハーネスがくり返したと書く
+    events = [_ev(0, "launch"), _ev(1, "line", "game", line_id="s:1", text="前")]
+    t = 10.0
+    for n in range(25):
+        events += [_ev(t, "line", "game", line_id="s:1", text="前"), _ev(t + 1, "scene", "game", name="end"),
+                   _ev(t + 2, "line", "game", line_id="end:1", text="終わり")]
+        if n == 5:
+            events.append(_ev(t + 3, "intent", intent="explore", play=2, why="輪", loop=True))
+        t += 100
+    events += [_ev(t, "line", "game", line_id="s:2", text="先"), _ev(t + 10, "heartbeat")]
+    _write(tmp_path, events)
+    cfg = {"stall_report_sec": 300, "report_stall_item_sec": 1000}
+    text = render(_summary(report_cfg=cfg), [], tmp_path)
+    row = _rows(text)[0]
+    assert "ゲーム側は対応不要（ハーネスが同じところをくり返した）" in row and "| ハーネス |" in row
+    sec = _section(text, 1)
+    assert "根拠: 同じ本文の行を 24 回読み直していた" in sec
+    assert "流れの外でいちばん多く読み直した本文の行: `s:1` を 24 回" in sec
+    assert "輪に入ったとみなして「画面を見て回る」にした: 1 回" in sec
+    # 質問に答える流れの中の読み直し（外れのたびに同じ質問に戻る）は数えない
+    flowed = [events[0], events[1]]
+    for n in range(25):
+        b = 10.0 + n * 100
+        flowed += [_ev(b, "flow", flow="質問", step=1, note="答える"), _ev(b + 1, "line", "game", line_id="s:1", text="前"),
+                   _ev(b + 2, "flow", flow=None, **{"from": {"flow": "質問", "step": 1}})]
+    flowed += [_ev(t, "line", "game", line_id="s:2", text="先"), _ev(t + 10, "heartbeat")]
+    _write(tmp_path, flowed)
+    assert "くり返した" not in _rows(render(_summary(report_cfg=cfg), [], tmp_path))[0]
