@@ -10,6 +10,7 @@ from typing import Any
 
 from ..config import FUZZ_DEFAULTS
 from ..events import SEVERITIES, Issue
+from ..judge import looks as looks_judge
 from .compare import PrevRun, load_previous
 from .coverage import render as render_coverage
 from .digest import _cell, build_items, render_top
@@ -93,6 +94,7 @@ def render(summary: RunSummary, issues: list[Issue], run_dir: Path, files: dict[
     out += render_top(items, events, summary.duration_sec, summary.launches, summary.restarts, stopped, cfg,
                       lambda i: _error_before(i, issues, window), summary.interrupted,
                       prev.items if prev is not None else None, files)
+    out += _review(items, issues, run_dir)
 
     out += ["## ランの情報", "", "| 項目 | 値 |", "|---|---|"]
     out += [
@@ -134,6 +136,40 @@ def render(summary: RunSummary, issues: list[Issue], run_dir: Path, files: dict[
         out += [f"- {n}" for n in summary.harness_notes]
     out.append("")
     return "\n".join(out)
+
+
+VERDICT = {"broken": "壊れて見える", "normal": "問題なさそう", "unknown": "判断できない"}
+
+
+def _review(items: list, issues: list[Issue], run_dir: Path) -> list[str]:
+    """要目視: 表示の異常の候補（V-06・V-10）と、画像モデルの 2 つ目の意見（judge.json）。検出の順に並べる。
+
+    意見の順には並べない。画像モデルの意見はどちら向きにも外れ（端に黒い帯がある画面を問題なさそうと答え、普通の画面を
+    壊れて見えると答えたことがある）、意見の順に並べると、壊れているものを後ろに回すことがあるため。"""
+    cands = looks_judge.candidates(issues)
+    if not cands:
+        return []
+    opinions = looks_judge.load(run_dir)
+    number = {id(i): n for n, it in enumerate(items, 1) for i in it.issues}
+    rows = []
+    for i in cands:
+        op = opinions.get(looks_judge.key_of(i)) or {}
+        if op.get("verdict"):
+            said = (f"{VERDICT.get(op['verdict'], op['verdict'])}（{'確か' if op.get('confidence') == 'high' else '自信なし'}）",
+                    _cell(op.get("reason") or "-"))
+        else:
+            said = ("-", _cell(op.get("error") or "聞いていない（[judge] がない、またはランの途中で止めた）"))
+        n = number.get(id(i))
+        rows.append((i.wall, f"| {f'#{n}' if n else '-'} | {i.rule_id} | `{i.evidence.get('line_id') or '-'}` | "
+                             f"{said[0]} | {said[1]} |"))
+    model = next((op.get("model") for op in opinions.values() if op.get("model")), None)
+    out = ["## 要目視", "",
+           ("表示の異常の候補（V-06・V-10）を検出の順に並べた。異常かどうかは、どれも人が項目の節の画像を見て決める。"
+            "画像モデル" + (f"（`{model}`）" if model else "") + "の 2 つ目の意見を添えたが、どちら向きにも外れることが"
+            "あるので、「問題なさそう」でも画像を見る。意見は重さや判定には使っていない"), "",
+           "| 項目 | ルール | 場所 | 画像モデルの意見 | 理由 |", "|---|---|---|---|---|"]
+    out += [r for _, r in sorted(rows)]
+    return out + [""]
 
 
 def _vs_prev(items: list, prev: PrevRun | None) -> str:

@@ -228,3 +228,6 @@ model = ""
 kind = "local"               # local | none（フェーズ5〜）
 endpoint = "http://localhost:11434"
 model = "qwen2.5vl:7b"       # 画像対応モデル（docs/setup-macos.md の 7 で ollama pull したもの）
+max_items = 10               # ランの終わりに、表示の異常の候補（V-06・V-10）の意見を聞く数の上限
+timeout_sec = 120            # 1 件の意見を待つ時間
+image_max_side = 1024        # 画面の写しを、長い辺がこのピクセル数になるよう縮めてから見せる

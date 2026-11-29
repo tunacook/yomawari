@@ -29,6 +29,7 @@ from .bus import EventBus
 from .config import FUZZ_DEFAULTS, BuildConfig
 from .detect.engine import Engine, Rule, RuleError
 from .detect.perf import load_history, load_perf
+from .judge import looks as looks_judge
 from .judge import ollama
 from .events import Event, Issue, now_wall
 from .fuzz.decider import RandomDecider
@@ -281,6 +282,26 @@ class Harness:
             i.evidence["snapshot"] = snapshot.take(self._run_dir, name, info, self.state, shot)
         except Exception as e:
             self.notes.append(f"{i.rule_id} の再起動の前に状況を残せませんでした: {e!r}（起動 #{i.launch}）")
+
+    def _ask_judge(self, run_dir: Path) -> None:
+        j = self.judge_cfg or {}
+        endpoint, model = str(j.get("endpoint", "http://localhost:11434")), str(j.get("model", "qwen2.5vl:7b"))
+        timeout = float(j.get("timeout_sec", 120))
+        side = int(j.get("image_max_side", 1024))
+        shrink = _optional(self.platform, "shrink_png")
+        try:
+            rows = looks_judge.ask_all(
+                self.issues, run_dir,
+                lambda prompt, images: ollama.chat_json(endpoint, model, prompt, looks_judge.SCHEMA, timeout, images),
+                model, int(j.get("max_items", 10)),
+                (lambda p: shrink(p, side)) if shrink is not None else None)
+        except Exception as e:  # 聞けなくてもレポートは出す
+            self.notes.append(f"表示の異常の候補に、画像モデルの意見を聞けませんでした: {e!r}")
+            return
+        failed = [r for r in rows if r.get("error")]
+        if failed:
+            self.notes.append(f"表示の異常の候補 {len(rows)} 件のうち {len(failed)} 件は、画像モデルの意見を聞けませんでした"
+                              f"（例: {failed[0]['error']}）")
 
     def _handle_issues(self, issues: list[Issue]) -> None:
         for i in issues:
@@ -847,6 +868,12 @@ class Harness:
             )
             self._save_summary(summary, run_dir)
             report = write_report(summary, self.issues, run_dir)
+            if self.judge_cfg is not None and self.judge_cfg.get("kind", "local") == "local" \
+                    and not interrupted and looks_judge.candidates(self.issues):
+                # 表示の異常の候補に、画像モデルの 2 つ目の意見を聞き、レポートを書き直す。先にレポートを書いておくのは、
+                # 聞いているあいだ events.jsonl が増えず、見張り役が固まったとみなして止めないようにするため
+                self._ask_judge(run_dir)
+                report = write_report(summary, self.issues, run_dir)
             loop.remove_signal_handler(signal.SIGINT)
             loop.remove_signal_handler(signal.SIGTERM)
         return RunResult(run_dir, report, self.issues, interrupted)
