@@ -67,6 +67,27 @@ def frame_stats(shot: Shot, prev: list[float] | None, tol: float) -> tuple[dict[
             "diff": diff, "diff_block": diff_block, "block": block}, lum
 
 
+def ink_share(shot: Shot, delta: float) -> float:
+    """背景（明るさの中央値）と明るさが delta（0〜1）以上違う点の割合。文字や絵があるかを見る（V-01）。
+
+    黒い背景に本文だけ、のような画面は、小さな絵（frame_stats）では文字がほとんど消えて単色に見える。そこで単色に
+    見えたときだけ、少し大きく、なめらかに縮めて撮った絵で数える。ウィンドウの縁や角が写るので、上下左右の端
+    （幅・高さの 1/48・1/27）は数えない。"""
+    r, g, b = shot.order.index("R"), shot.order.index("G"), shot.order.index("B")
+    w, h, stride, data = shot.width, shot.height, shot.bytes_per_row, shot.data
+    mx, my = max(1, w // 48), max(1, h // 27)
+    lum: list[float] = []
+    for y in range(my, h - my):
+        row = y * stride
+        for x in range(mx, w - mx):
+            p = row + x * 4
+            lum.append((0.299 * data[p + r] + 0.587 * data[p + g] + 0.114 * data[p + b]) / 255.0)
+    if not lum:
+        return 0.0
+    med = sorted(lum)[len(lum) // 2]
+    return round(sum(1 for v in lum if abs(v - med) >= delta) / len(lum), 5)
+
+
 async def watch_frames(
     capture: Callable[[], Shot | None],
     publish: Callable[[Event], None],
@@ -75,10 +96,15 @@ async def watch_frames(
     interval: float,
     tol: float,
     on_shot: Callable[[Shot, dict[str, Any], float, int], None] | None = None,
+    detail: Callable[[], Shot | None] | None = None,
+    detail_from: float = 1.0,
+    ink_delta: float = 0.1,
 ) -> None:
     """interval 秒ごとに capture() で小さく撮り、frame イベントを出す。撮れなかった回（ウィンドウが見えない・
     画面収録の権限がないなど）は出さず、次に撮れたときは前の絵と比べない（diff を None にする）。
-    on_shot(絵, frame の数字, 時刻, 起動) を渡せば、frame を出したあとに呼ぶ（本文の行の絵を覚えて比べる。sensors/looks.py）。"""
+    on_shot(絵, frame の数字, 時刻, 起動) を渡せば、frame を出したあとに呼ぶ（本文の行の絵を覚えて比べる。sensors/looks.py）。
+    detail を渡せば、uniform が detail_from 以上の回だけ detail() で撮り直し、文字などの点の割合を ink に入れる
+    （ink_share。撮れなければ ink は None）。"""
     prev: list[float] | None = None
     while not stop.is_set():
         try:
@@ -90,6 +116,12 @@ async def watch_frames(
         else:
             data, prev = frame_stats(shot, prev, tol)
             data["size"] = [shot.width, shot.height]
+            if detail is not None and (data.get("uniform") or 0.0) >= detail_from:
+                try:
+                    fine = await asyncio.to_thread(detail)
+                except Exception:
+                    fine = None
+                data["ink"] = ink_share(fine, ink_delta) if fine is not None else None
             ev = Event("screen", "frame", data, launch)
             publish(ev)
             if on_shot is not None:

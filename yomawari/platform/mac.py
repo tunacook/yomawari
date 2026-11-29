@@ -386,9 +386,10 @@ class MacPlatform:
             Quartz.CGImageGetWidth(img), Quartz.CGImageGetHeight(img), Quartz.CGImageGetBytesPerRow(img), bytes(data),
         )
 
-    def capture_thumb(self, rect: ScreenRect, w: int, h: int) -> Shot | None:
+    def capture_thumb(self, rect: ScreenRect, w: int, h: int, smooth: bool = False) -> Shot | None:
         """画面の rect を、w x h ピクセルに縮めて撮る。並びは BGRA。縮めるのは CoreGraphics に任せる（Python で
-        全部のピクセルを見ないため。この Mac で 1 回 40 ms ほど）。画面収録の権限がなければ None。"""
+        全部のピクセルを見ないため。この Mac で 1 回 40 ms ほど）。画面収録の権限がなければ None。
+        ふだんは点を間引いて縮める（速いが、細い文字は消えることがある）。smooth なら、なめらかに縮める。"""
         import Quartz
 
         img = Quartz.CGWindowListCreateImage(
@@ -403,7 +404,8 @@ class MacPlatform:
         )
         if ctx is None:
             return None
-        Quartz.CGContextSetInterpolationQuality(ctx, Quartz.kCGInterpolationLow)
+        Quartz.CGContextSetInterpolationQuality(
+            ctx, Quartz.kCGInterpolationHigh if smooth else Quartz.kCGInterpolationLow)
         Quartz.CGContextDrawImage(ctx, Quartz.CGRectMake(0, 0, w, h), img)
         out = Quartz.CGBitmapContextCreateImage(ctx)
         if out is None:

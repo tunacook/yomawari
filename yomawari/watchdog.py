@@ -503,13 +503,21 @@ class Harness:
             if thumb is not None and float(s["frame_sample_sec"]) > 0:
                 fw, fh = int(s["frame_width"]), int(s["frame_height"])
 
+                iw, ih = int(s["frame_ink_width"]), int(s["frame_ink_height"])
+
                 def capture() -> Shot | None:
                     rect = pointer.peek()  # 撮るたびに描画領域を取り直す（ウィンドウが動いた・見えないなど）
                     return None if rect is None else thumb(rect, fw, fh)
+
+                def detail() -> Shot | None:
+                    rect = pointer.peek()
+                    return None if rect is None else thumb(rect, iw, ih, smooth=True)
                 tasks.append(asyncio.create_task(
                     watch_frames(capture, self._publish, launch, stop, float(s["frame_sample_sec"]),
                                  float(s["frame_uniform_tol"]),
-                                 on_shot=self._looks.on_frame if self._looks is not None else None)))
+                                 on_shot=self._looks.on_frame if self._looks is not None else None,
+                                 detail=detail, detail_from=float(s["frame_ink_from"]),
+                                 ink_delta=float(s["frame_ink_delta"]))))
             self._fuzz_task.add_done_callback(lambda task: self._on_fuzz_done(task, launch))
             tasks.append(self._fuzz_task)
         reason = "deadline"
