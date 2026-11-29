@@ -8,7 +8,7 @@ def _ev(t, ev_kind, source="game", **data):
 
 
 def test_stall_ignores_new_lines_inside_flow_and_counts_rereads():
-    # run 2026-11-06_1012: 同じ質問で思い出を読み続けた（思い出の本文は新しいが、本編は進んでいない）
+    # 同じ質問で思い出を読み続けた（思い出の本文は新しいが、本編は進んでいない）
     ev = [
         _ev(0, "launch", "harness"),
         _ev(1, "scene", name="main/s4"),

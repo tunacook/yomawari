@@ -82,7 +82,7 @@ class Pointer:
         self._fit_count = 0
         self._visible: ScreenRect | None = None  # 最後に area() で見た、ディスプレイの見える範囲
         # 操作を決めたときの state.ui_seq。入れておくと、入力を送る直前に押せるものの並びが変わっていれば送らない
-        # （run 2026-11-21_1512: 本文送りの Enter を送るあいだに選択肢が出て、フォーカスの当たった 1 つめを選び続けた）
+        # （本文送りの Enter を送るあいだに選択肢が出て、フォーカスの当たった 1 つめを選び続けた）
         self.expect_ui: int | None = None
 
     def area(self) -> ClientArea:

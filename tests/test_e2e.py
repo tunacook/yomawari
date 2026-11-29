@@ -63,7 +63,7 @@ def test_crash_is_c01_and_restarts(tmp_path, mock_app, fake_platform):
     assert (r.run_dir / "player.log").exists() and (r.run_dir / "player.1.log").exists()
     report = r.report_path.read_text()
     assert "[C-01]" in report and "回数: 2（起動 #0, #1）" in report and "打ち切り" in report
-    # 予定の時間より前に打ち切ったので、まとめに「予定どおり終わった」と書かず、理由を書く（run 2026-11-27）
+    # 予定の時間より前に打ち切ったので、まとめに「予定どおり終わった」と書かず、理由を書く
     summary = report.split("## まとめ")[1].split("\n## ")[0]
     assert "予定どおり" not in summary and "再起動回数が上限（1）に達したため打ち切りました" in summary
     assert "| 終わり方 | 再起動回数が上限（1）" in report
@@ -338,7 +338,7 @@ def test_cli_repeated_sigint_still_writes_report(tmp_path, mock_app):
 
 
 def test_save_dir_told_by_the_game_is_backed_up_before_it_writes(tmp_path, mock_app, fake_platform):
-    # run 2026-11-21_1613: ゲームはバンドル ID の名前でなく会社名/製品名のフォルダに書き、ハーネスは書かれない方を退避して
+    # ゲームはバンドル ID の名前でなく会社名/製品名のフォルダに書き、ハーネスは書かれない方を退避して
     # いた（本物のセーブにランのセーブが書かれ、F-01 を誤って出した）。boot の data_path が退避した場所と違えば、
     # セーブが書かれる前にゲームを止め、教わった場所を退避し直して起動し直す。次のランからは、教わった場所を起動前に退避する
     real = tmp_path / "os" / "real"

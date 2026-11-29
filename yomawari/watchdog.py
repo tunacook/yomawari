@@ -494,7 +494,7 @@ class Harness:
 
         ゲームは動いたままなので、止めずにおくとハーネスは何も押さないまま待ち、S-02・Y-01 で再起動を繰り返す。
         ハーネスのコードの不具合は起動し直しても同じところで起きることが多いので、再起動せずにランを止める
-        （run 2026-11-27: 見た目の測定の例外で、再起動の上限まで同じことを繰り返し、原因はレポートに残らなかった）。"""
+        （見た目の測定の例外で、再起動の上限まで同じことを繰り返し、原因はレポートに残らなかった）。"""
         if task.cancelled() or task.exception() is None:
             return
         exc = task.exception()
@@ -740,7 +740,7 @@ class Harness:
                     continue
                 if self.restarts >= max_restarts:
                     # 予定の時間より前に終わるので、途中で止めたランとしてレポートの「終わり方」に書く
-                    # （run 2026-11-27: 3 時間の予定が 0.9 時間で打ち切られたのに、まとめには「予定どおり終わった」と出た）
+                    # （3 時間の予定が 0.9 時間で打ち切られたのに、まとめには「予定どおり終わった」と出た）
                     limit = f"再起動回数が上限（{max_restarts}）に達したため打ち切りました"
                     self.notes.append(limit)
                     interrupted, stop_reason = True, limit

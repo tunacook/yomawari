@@ -26,7 +26,7 @@ RULES = Path(__file__).resolve().parent.parent / "rules.yaml"
 CLICK = FUZZ_DEFAULTS["weights"]["click"]
 BOOST, LOW = FUZZ_DEFAULTS["resume_factor"], FUZZ_DEFAULTS["resume_new_game_factor"]
 
-# Rachel のタイトルとロード画面（run 2026-11-06_1012 で読んだ文字）
+# Rachel のタイトルとロード画面（実際のランで読んだ文字）
 TITLE = [{"name": n, "rect": [0.3, 0.3 + 0.08 * i, 0.5, 0.36 + 0.08 * i]}
          for i, n in enumerate(["NewGameButton", "ContinueButton", "SettingsButton"])]
 TITLE_TEXT = {"TitleUI/NewGameButton": "START", "TitleUI/ContinueButton": "CONTINUE", "TitleUI/SettingsButton": "SETTINGS"}
@@ -80,7 +80,7 @@ def test_stamp_key_reads_date_and_time():
 
 
 def test_relaunch_continues_from_newest_save():
-    # run 2026-11-06_1012: 終了ボタンを確かめて起動し直したあと、ロード画面の 1 ページ目がどれも空で、はじめから始めた
+    # 終了ボタンを確かめて起動し直したあと、ロード画面の 1 ページ目がどれも空で、はじめから始めた
     s, st, run = _session(launch=1)
     now = 0.0
     assert run.resume_until is not None
@@ -109,7 +109,7 @@ def test_relaunch_continues_from_newest_save():
 
 
 def test_relaunch_pages_even_when_empty_is_misread():
-    # run 2026-11-11_1007: 空のスロット 9 個のうち 2 個を「Emply」と読み、どれも空と分からずにページを送らなかった。
+    # 空のスロット 9 個のうち 2 個を「Emply」と読み、どれも空と分からずにページを送らなかった。
     # 文字を読めたのに日時がないスロットは、ロードするセーブではないので、ページを送る
     s, st, run = _session(launch=1)
     _show(st, "TitleUI", TITLE, TITLE_TEXT)
@@ -140,7 +140,7 @@ def test_first_launch_and_timeout_do_not_resume():
 
 
 def test_relaunch_for_save_dir_plays_like_the_first_launch():
-    # run 2026-11-21_1738: セーブの場所が違って起動し直した起動 #1 を、ラン中に起動し直したとみなして続きから遊ぼうとし、
+    # セーブの場所が違って起動し直した起動 #1 を、ラン中に起動し直したとみなして続きから遊ぼうとし、
     # セーブがなく 180 秒むだにした。ゲームはまだ何も進めていないので、最初の起動と同じく、はじめから遊ぶ
     s, st, run = _session(launch=1, first=True)
     assert run.resume_until is None
@@ -168,7 +168,7 @@ def test_continue_option_resumes_on_first_launch():
 
 
 def test_saved_slots_are_not_pressed_without_purpose():
-    # run 2026-11-06_1012: 本編の途中で前の章のセーブをロードし、いまの章から戻って 12 分やり直した。
+    # 本編の途中で前の章のセーブをロードし、いまの章から戻って 12 分やり直した。
     # 通常のプレイでは、自分のセーブのロードは続きから遊ぶときだけにする
     s, st, run = _session(launch=0)
     texts = {_label(i): f"{i + 1}. Empty" for i in range(9)}
@@ -184,7 +184,7 @@ def test_saved_slots_are_not_pressed_without_purpose():
 
 
 def test_newest_slot_compares_time_only_when_some_date_is_unreadable():
-    # run 2026-11-06_1418: 「8.2026 1F06 14:51:52」（日付が崩れた）より「9. 2026-1-06 12:58:58」を選び、前の章に戻った
+    # 「8.2026 1F06 14:51:52」（日付が崩れた）より「9. 2026-1-06 12:58:58」を選び、前の章に戻った
     texts = {"a": "6. 2026-0-06 12:58:22", "b": "8.2026 1F06 14:51:52", "c": "9. 2026-1-06 12:58:58", "d": "7. Empty"}
     assert newest_slots(texts, time.mktime((2026, 11, 6, 15, 0, 0, 0, 0, -1))) == {"b"}
     assert newest_slots({"a": "1. 2026-11-05 23:00:00", "b": "2. 2026-11-06 01:00:00"}) == {"b"}
@@ -204,7 +204,7 @@ def _save_weights(s, st):
 
 
 def test_saves_before_trying_exit_button():
-    # run 2026-11-06_1646: 22 分セーブしないまま終了ボタンを試し、起動し直したらロードするセーブがなく、はじめから遊び直した
+    # 22 分セーブしないまま終了ボタンを試し、起動し直したらロードするセーブがなく、はじめから遊び直した
     s, st, run = _session(launch=0)
     now = 1000.0
     assert not s._saved_for_exit(now) and run.save_first_until == now + FUZZ_DEFAULTS["save_first_sec"]
@@ -231,7 +231,7 @@ def test_saves_before_trying_exit_button():
 
 def test_save_first_opens_the_menu_where_the_save_button_was_seen():
     """セーブするボタンが見えていなければ、前にそのボタンを見た画面の開き方（右クリックなど）を先に押す。一覧の台帳を
-    埋める操作はしない（run 2026-11-18_1622: 180 秒の大半を本文の履歴の一覧を動かすのに使い、セーブできなかった）。"""
+    埋める操作はしない（180 秒の大半を本文の履歴の一覧を動かすのに使い、セーブできなかった）。"""
     s, st, run = _session(launch=0)
     # 右クリックで開いたメニューにセーブするボタンがあった（セーブしようとしていなくても覚える）
     run.opened_via["QuickMenuUI"] = "right_click"
@@ -267,7 +267,7 @@ def test_save_first_gives_up_and_skips_inside_flow_saves():
 
 def test_save_the_game_loads_by_itself_is_not_counted_before_exit(tmp_path):
     """セーブの画面で選ばずにゲームがロードしたセーブ（寄り道から本編に戻るためのものなど）は、セーブの画面に残らないので、
-    終了を試す前のセーブに数えない。ランをまたいで覚える（run 2026-11-18_1622: 数えて終了を試し、起動し直したら自分の
+    終了を試す前のセーブに数えない。ランをまたいで覚える（数えて終了を試し、起動し直したら自分の
     セーブが見つからなかった）。"""
     from yomawari.fuzz.experience import Experience
     path = tmp_path / "game.json"
@@ -308,7 +308,7 @@ def test_load_chosen_on_the_save_screen_is_not_internal():
 
 
 def test_save_first_does_not_count_time_inside_flow():
-    # run 2026-11-10_0957: 流れの外にいた一瞬にセーブしようとし始め、そのあとずっと流れの途中だった。流れの操作が先に
+    # 流れの外にいた一瞬にセーブしようとし始め、そのあとずっと流れの途中だった。流れの操作が先に
     # 選ばれて一度もセーブしないまま時間切れになり、流れの途中で終了を試して、約 2 時間前のセーブに戻った
     s, st, run = _session(launch=0)
     limit = FUZZ_DEFAULTS["save_first_sec"]
@@ -324,7 +324,7 @@ def test_save_first_does_not_count_time_inside_flow():
 
 
 def test_save_first_does_not_press_save_steps_inside_flow():
-    # run 2026-11-19_2230: 流れの途中（一覧の画面）で、セーブを開く右クリックを優先して押し続けた。一覧の上では右クリックが
+    # 流れの途中（一覧の画面）で、セーブを開く右クリックを優先して押し続けた。一覧の上では右クリックが
     # 反応せず、流れの途中は時間を数えないので、30 分に 329 回押した
     s, st, run = _session(launch=0)
     run.opened_via["QuickMenuUI"] = "right_click"
@@ -361,12 +361,12 @@ def test_exit_without_save_waits_for_flow_to_end():
 
 
 def test_stamp_key_treats_impossible_date_as_unreadable():
-    # run 2026-11-06_2157: 「8.2026-14-06 22:00:43」と読めた。月が 14 では、ほかのどれより新しくなってしまう
+    # 「8.2026-14-06 22:00:43」と読めた。月が 14 では、ほかのどれより新しくなってしまう
     assert stamp_key("8.2026-14-06 22:00:43") == (0, 0, 0, 22, 0, 43)
 
 
 def test_relaunch_looks_for_own_save_on_other_pages():
-    # run 2026-11-06_2157: 22:44 に 16 番（2 ページ目）へセーブしたのに、起動し直したあと 1 ページ目の 22:00 のセーブを
+    # 22:44 に 16 番（2 ページ目）へセーブしたのに、起動し直したあと 1 ページ目の 22:00 のセーブを
     # ロードして 44 分前に戻った。自分が最後にセーブした時刻より古いセーブしか見えなければ、ページを送って探す
     saved_at = time.mktime((2026, 11, 6, 22, 44, 9, 0, 0, -1))
     s, st, run = _session(launch=1)
@@ -406,7 +406,7 @@ MIDNIGHT_PAGE1 = {"a": "1.202611F091 23:29:00", "b": "6. 2026-11-10 00:49:24", "
 
 
 def test_newest_slot_across_midnight_with_unreadable_date():
-    # run 2026-11-09_2259: 日付が崩れた前日 23:29 のセーブを、時刻の大小で当日 00:49・01:00 のセーブより新しいとして
+    # 日付が崩れた前日 23:29 のセーブを、時刻の大小で当日 00:49・01:00 のセーブより新しいとして
     # 3 回ロードし、本編のかなり前に戻った。今から何秒前かで比べる
     now = time.mktime((2026, 11, 10, 1, 1, 16, 0, 0, -1))
     assert newest_slots(MIDNIGHT_PAGE1, now) == {"c"}
@@ -438,7 +438,7 @@ def test_relaunch_after_midnight_looks_for_own_save(monkeypatch):
 
 
 def test_relaunch_forgets_last_choice_on_title():
-    # run 2026-11-09_2259: 前の起動のタイトルで「続きから」を押したので、次の起動では「直前と同じ操作」として
+    # 前の起動のタイトルで「続きから」を押したので、次の起動では「直前と同じ操作」として
     # 「続きから」が候補から外れ、「はじめから」を押した。起動し直したら直前の操作を忘れる
     s, st, run = _session(launch=1)
     _show(st, "TitleUI", TITLE, TITLE_TEXT)
@@ -472,7 +472,7 @@ def test_resume_never_presses_an_older_save_even_with_list_weight():
 
 
 def test_resume_pages_instead_of_filling_list_ledger():
-    # run 2026-11-10_0957: 起動し直したあと、見えているセーブは自分の最後のセーブより古く、ページを送ると決めたのに、
+    # 起動し直したあと、見えているセーブは自分の最後のセーブより古く、ページを送ると決めたのに、
     # 一覧の探索（台帳を埋める）が空のスロットを目標にして 97% で選ばれ、ページを一度も送らないまま「はじめから」を押した
     s, st, run = _session(launch=1)
     run.saved_wall = time.mktime((2026, 11, 10, 12, 27, 17, 0, 0, -1))
@@ -496,7 +496,7 @@ PAGED = LOAD + [{"name": f"Page{i:02d}", "rect": [0.2 + 0.05 * i, 0.9, 0.24 + 0.
 
 
 def test_resume_search_only_turns_pages_in_order():
-    # run 2026-11-17_2240: 自分のセーブを探すあいだ、ページ番号のボタンで飛んだり画面を出たりして、自分のセーブのある
+    # 自分のセーブを探すあいだ、ページ番号のボタンで飛んだり画面を出たりして、自分のセーブのある
     # 2 ページ目だけ一度も開かないまま時間切れになり、はじめから遊び直した。探すあいだは、ページを送るボタンだけを押す
     s, st, run = _session(launch=1)
     run.saved_wall = time.mktime((2026, 11, 6, 22, 44, 9, 0, 0, -1))
@@ -535,7 +535,7 @@ def test_next_page_without_response_counts_toward_page_limit():
 
 
 def test_resume_timeout_loads_newest_save_seen_instead_of_new_game():
-    # run 2026-11-17_2240: 自分のセーブを探して 180 秒たち、時間切れのあとはセーブ済みのスロットを押さないので
+    # 自分のセーブを探して 180 秒たち、時間切れのあとはセーブ済みのスロットを押さないので
     # 「はじめから」を押し、自動セーブを上書きして、以降の起動はどれも前半から読み直した。
     # 探すあいだに見たいちばん新しいセーブをロードしに行く
     s, st, run = _session(launch=1)
@@ -576,7 +576,7 @@ def test_resume_timeout_without_any_save_seen_ends_as_before():
 
 
 def test_settings_tour_waits_while_resuming():
-    # run 2026-11-17_2240: 起動し直した直後、ロードする前に、設定を変えに行ってタイトルから設定の画面を開いた
+    # 起動し直した直後、ロードする前に、設定を変えに行ってタイトルから設定の画面を開いた
     s, st, run = _session(launch=1)
     assert s._tour_paused()
     s.on_event(Event("game", "load", {"slot": "GameSave016", "phase": "start"}, 1))
@@ -602,7 +602,7 @@ def _resume_load(s, run, label, launch):
 
 
 def test_relaunch_skips_save_that_stalled_after_loading():
-    # run 2026-11-11_2135: 止まった状態でセーブしたスロットを、起動し直すたびにいちばん新しいセーブとしてロードし、
+    # 止まった状態でセーブしたスロットを、起動し直すたびにいちばん新しいセーブとしてロードし、
     # 本文が出ないまま S-02 で再起動するのを 14 回くり返して、再起動の上限で打ち切った
     s, st, run = _session(launch=1)
     _show(st, "SaveLoadUI", LOAD, _page(STUCK_PAGE))

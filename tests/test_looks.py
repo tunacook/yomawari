@@ -142,7 +142,7 @@ def test_dim_buttons_are_tried_later_and_noted():
 
 
 def test_look_counts_each_measure_per_button():
-    # run 2026-11-27: 明るさの辞書をそのまま Counter.update に渡していたため、2 回目に別のボタンの並びを測ったときに
+    # 明るさの辞書をそのまま Counter.update に渡していたため、2 回目に別のボタンの並びを測ったときに
     # TypeError で操作のループが終わり、ハーネスが何も押さなくなった
     slots = [_slot(i) for i in range(4)]
     s, st, run, windows, mouse, events = _list_session(slots, _shot([(x.rect, 120) for x in slots]))
@@ -224,7 +224,7 @@ def test_v07_dim_button_that_responds():
     assert engine.feed(Event("harness", "op_result", ok, 0)) == []  # 同じボタンは1回だけ
     assert engine.feed(Event("harness", "op_result", {**ok, "target": "A/B", "responded": False, "screen_changed": False}, 0)) == []
     assert engine.feed(Event("harness", "op_result", {**ok, "target": "A/C", "dim": False, "disabled_look": False}, 0)) == []
-    # run 2026-11-05_2230: ほかより暗いだけ（絵柄が暗い言葉・セーブスロット）では出さない（暗い＝押せないかはデザイン次第）
+    # ほかより暗いだけ（絵柄が暗い言葉・セーブスロット）では出さない（暗い＝押せないかはデザイン次第）
     assert engine.feed(Event("harness", "op_result", {**ok, "target": "A/D", "disabled_look": False}, 0)) == []
 
 
@@ -411,7 +411,7 @@ def test_behind_tolerates_small_slide():
 
 
 def test_behind_judgment_is_undone_when_front_does_not_respond():
-    # run 2026-11-06_0937: 右クリックメニューがスライドして出てくる途中に測り、見た目が変わったので後ろに下がったと誤った。
+    # 右クリックメニューがスライドして出てくる途中に測り、見た目が変わったので後ろに下がったと誤った。
     # メニューの下に隠れた選択肢を 30 分押し続けた（押しても画面が変わらないので、測り直すきっかけもなかった）。
     # 手前のものを続けて押しても反応がなければ、判定を取り消し、閉じるまで後ろに下がったとはしない
     import random
@@ -515,7 +515,7 @@ def test_look_reads_button_text_from_screen_until_look_changes():
 
 
 def test_masked_text_decides_lock_over_brightness():
-    # run 2026-11-05_0921: 回想一覧で、サムネイルの絵が暗いだけの開放済みの思い出（下に題名がある）を、暗いので押せないと
+    # 回想一覧で、サムネイルの絵が暗いだけの開放済みの思い出（下に題名がある）を、暗いので押せないと
     # 見て V-07 にしていた。並びに「？？？」（未開放）があれば、明るさではなく文字で押せるかを決める
     import random
 
@@ -529,7 +529,7 @@ def test_masked_text_decides_lock_over_brightness():
 
     chars = load_masked_chars(RULES_PATH)
     assert masked("？？？", chars) and masked("? ? ?", chars) and not masked("夕焼けの屋上？", chars) and not masked("", chars)
-    # run 2026-11-05_1811: Rachel の回想一覧は番号付きで読める。OCR が「？」の一部を読み違えることもある
+    # Rachel の回想一覧は番号付きで読める。OCR が「？」の一部を読み違えることもある
     assert masked("No.021 ？？？", chars) and masked("INo.015 ？？", chars) and masked("No.014 2？2", chars)
     assert not masked("No.030 青い傘", chars) and not masked("0ゆまどうぶつえん ？！ ？", chars)
     assert text_inactive("？？？", [], chars) and not text_inactive("駅前の公園", ["空き"], chars)
@@ -636,7 +636,7 @@ def test_grey_buttons_are_found_when_brightness_is_even():
 
 
 def test_empty_slot_is_not_newly_bright():
-    # run 2026-11-06_1830: 空のセーブスロットの明るさが揺れて「明るくなった」と見なし、空のスロットを次々に先に押した。
+    # 空のセーブスロットの明るさが揺れて「明るくなった」と見なし、空のスロットを次々に先に押した。
     # 文字で空と分かるものは、明るく見えても先に押さない
     slots = [_slot(i) for i in range(4)]
     s, st, run, windows, mouse, events = _list_session(slots, _shot([(slots[0].rect, 230)] +
@@ -651,7 +651,7 @@ def test_empty_slot_is_not_newly_bright():
 
 def test_silent_slot_comes_back_when_revealed_by_look():
     # 開示前に押して反応しなかった思い出が、あとで開示されて明るくなったら、反応しないボタンから外して候補に戻す
-    # （run 2026-11-07_1511: No.012 が候補から外れたままで、質問に答えられなかった）
+    # （No.012 が候補から外れたままで、質問に答えられなかった）
     from yomawari.fuzz.listing import NO, UNKNOWN
 
     slots = [_slot(i) for i in range(3)]
@@ -697,7 +697,7 @@ def test_silent_slot_comes_back_when_title_becomes_readable():
 
 
 def test_text_change_in_same_screen_counts_as_response():
-    # run 2026-11-14_2214: セーブ画面のページのボタンを押すと、スロットの文字（日時など）だけが入れ替わり、ボタンの名前の
+    # セーブ画面のページのボタンを押すと、スロットの文字（日時など）だけが入れ替わり、ボタンの名前の
     # 並びは変わらない。「押しても反応しない」（S-05）とした。押しても画面の並びが変わらなければ、同じ画面のほかの
     # ボタンの文字を読み直し、押す前から変わっていれば反応ありとする
     from yomawari.fuzz.ops import Op
@@ -756,7 +756,7 @@ def test_text_changed_by_button_row():
 
 
 def test_read_text_that_never_returns_is_given_up_and_does_not_block_exit():
-    # run 2026-11-22_2202: macOS の文字認識が戻らず、操作が 3 時間止まった。ランのあとも、そのスレッドを待ってプロセスが終わらなかった
+    # macOS の文字認識が戻らず、操作が 3 時間止まった。ランのあとも、そのスレッドを待ってプロセスが終わらなかった
     import threading
     import time
 
@@ -784,7 +784,7 @@ def test_read_text_that_never_returns_is_given_up_and_does_not_block_exit():
 
 
 def test_disabled_look_given_to_v07_only_when_it_stays():
-    # run 2026-11-17〜2026-11-23: 半透明の右クリックメニューのボタンや、サムネイルの並びのスロットが、背景や絵柄で
+    # 半透明の右クリックメニューのボタンや、サムネイルの並びのスロットが、背景や絵柄で
     # たまたま半透明・灰色に見え、押せたので V-07 にした（8 件とも、そう見えたのは測った回の半分未満）。
     # 本当に押せない見せ方なら見るたびにそう見えるので、測った回の disabled_look_min_share 以上でそう見えたものだけを渡す
     slots = [_slot(i) for i in range(4)]

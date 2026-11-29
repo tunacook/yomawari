@@ -94,7 +94,7 @@ def test_ledger_remembers_text_and_status():
 
 def test_readings_are_kept_only_while_the_list_is_open():
     # 読んだ文字の書き方の違いは、開いているあいだだけ覚える。閉じて開き直すと、同じボタンに別の項目が入っていることがある
-    # （run 2026-11-10_2135: ほかの思い出の言葉の一覧で読んだ文字が残り、別の言葉を正解とみなした）
+    # （ほかの思い出の言葉の一覧で読んだ文字が残り、別の言葉を正解とみなした）
     st = _grid()
     ledger = Ledger()
     st.set_read_text({"ListUI/Slot": "No.002"})
@@ -251,7 +251,7 @@ def test_game_list_probes_off_screen_items_when_nothing_visible_looks_pressable(
 
 
 def test_list_left_behind_is_not_a_detour_when_shown_again():
-    # run 2026-11-07_0849: 思い出を読むあいだ、ゲームが開いた思い出の一覧がボタンなし・モーダルでない状態で残り、
+    # 思い出を読むあいだ、ゲームが開いた思い出の一覧がボタンなし・モーダルでない状態で残り、
     # 要約を閉じたらボタン付きで出し直された。押す前から開いていた画面は、押したボタンで開いた寄り道としない
     st = GameState()
     st.feed(Event("game", "boot", {"version": "x"}, 0))

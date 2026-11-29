@@ -243,7 +243,7 @@ def test_r01_memory_growth_and_r03_threads(repo_rules, repo_perf):
 
 
 def test_r01_memory_that_is_released_is_not_reported(repo_rules, repo_perf):
-    # run 2026-11-07_1511 の RSS のように、上がっても途中で下限が戻る（解放される）なら出さない
+    # 実際のランの RSS のように、上がっても途中で下限が戻る（解放される）なら出さない
     s = Sim(repo_rules, repo_perf).step(30)
     floors = [1200, 1230, 1350, 1660, 1360, 1290, 1460, 1500, 1560]
     for f in floors:
@@ -320,7 +320,7 @@ def test_r09_scene_heavier_than_the_rest_and_r10_history(repo_rules, repo_perf, 
 
 
 def test_r10_compares_only_runs_on_the_same_screen(repo_rules, repo_perf, tmp_path):
-    # 画面の大きさが違うと描く画素の数が違うので、FPS・GPU をそのまま比べない（run 2026-11-19_1617: 内蔵の画面いっぱいの
+    # 画面の大きさが違うと描く画素の数が違うので、FPS・GPU をそのまま比べない（内蔵の画面いっぱいの
     # フルスクリーンで回し、1280x720 のウィンドウで回した前回までと比べて出した）
     s = warm(repo_rules, repo_perf, n=100)
     for x in s.engine.perf.samples:
@@ -390,7 +390,7 @@ def test_parse_ioreg_gpu():
 
 def test_r10_commands_need_repeats_and_a_bad_change_itself(repo_rules, repo_perf):
     # コマンドごとの前回比は、今回も前回も min_cmd_runs 回以上実行したものだけ。今回の上がり方そのものも cpu_add 以上
-    # のときだけ（run 2026-11-07_1809: 1 回だけ実行した演出で、CPU の上がり方 -16 → +3 ポイントを Major にした）
+    # のときだけ（1 回だけ実行した演出で、CPU の上がり方 -16 → +3 ポイントを Major にした）
     s = warm(repo_rules, repo_perf)
     perf = s.engine.perf
     perf.history = [{"run": "prev", "screen": "1920x1080 Windowed", "scenes": {}, "commands": {

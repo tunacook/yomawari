@@ -31,7 +31,7 @@ class SaveTarget:
 def resolve_target(build: BuildConfig, platform: Platform, learned: Path | None = None) -> SaveTarget:
     """退避するセーブの場所と PlayerPrefs のドメイン。セーブの場所は、設定（builds.<name>.save_dir）、ゲームが前に boot で
     教えた場所（learned）、OS とビルドからの推測の順に使う。推測は、製品名などのビルドの設定によって外れることがある
-    （run 2026-11-21_1613: 製品名を英語にしたビルドで、バンドル ID の名前ではなく会社名/製品名のフォルダに書いた）。"""
+    （製品名を英語にしたビルドで、バンドル ID の名前ではなく会社名/製品名のフォルダに書いた）。"""
     guess = platform.guess_identity(build.path)
     ident = GameIdentity(build.company or guess.company, build.product or guess.product, guess.bundle_id)
     return SaveTarget(

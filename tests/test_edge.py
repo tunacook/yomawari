@@ -60,7 +60,7 @@ def test_watch_learns_operation_that_went_back_to_an_earlier_line():
 
 
 def test_rollback_button_in_backlog_is_learned_with_the_op_that_opened_it():
-    # Rachel: ホイール上でバックログが開き、その巻き戻しボタンで前の行に戻る（run 2026-11-06_1012）
+    # Rachel: ホイール上でバックログが開き、その巻き戻しボタンで前の行に戻る
     s, st, run, done = _session()
     for n in range(5):
         _game(s, st, "line", line_id=f"main/s1:{n}", text="t")
@@ -141,7 +141,7 @@ def test_mute_check_presses_advance_once_on_a_muted_modal():
 
 
 def test_mute_check_again_after_input_comes_back_between_steps():
-    # run 2026-11-27_1400: 確かめたあと、操作の結果を待つあいだに入力が戻ってすぐ止め直された。S-02 は入力が戻ったときに
+    # 確かめたあと、操作の結果を待つあいだに入力が戻ってすぐ止め直された。S-02 は入力が戻ったときに
     # 確かめたことを取り消すので、ハーネスも数え直して、また確かめる
     s, st, run, _ = _session(mute_check_sec=60)
     _game(s, st, "menu", name="SaveMenu", modal=True,

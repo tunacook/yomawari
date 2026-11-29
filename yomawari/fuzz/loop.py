@@ -74,7 +74,7 @@ DRAG = {"up": (0.0, -1.0), "down": (0.0, 1.0), "left": (-1.0, 0.0), "right": (1.
 def _pick_matches(text: str | None, pattern: str) -> bool:
     """画面から読んだ文字が、プロファイルの正解の pick に当たるか。画面から読んだ文字には、前後にアイコンや枠の読み違い
     （「•No.002 …」の「•」など）が付くことがあるので、前後に余計な文字があってもよいとする
-    （run 2026-11-07_1909: 「•No.002 …」が "No.002*" に当たらず、正解の思い出を目標にしなかった）。"""
+    （「•No.002 …」が "No.002*" に当たらず、正解の思い出を目標にしなかった）。"""
     return text_matches(text, (pattern, f"*{pattern}*"))
 
 
@@ -120,7 +120,7 @@ def _far_answers(answers: tuple[Answer, ...], ids: list[str], texts: dict[str, s
                  shift: int) -> list[tuple[Answer, str, str, int]]:
     """直近の本文の行（古い順）のうち、いちばん新しい行で、同じスクリプトで at から shift 行より遠くにあり、本文が at_text に
     当たる正解を (正解, at, 行, ずれ) で返す。補う幅を超えてずれた at で、正解を使えなかったことをレポートで分かるようにするため
-    （run 2026-11-27_2241: 演出を足している最中のスクリプトで at が 59 行ずれ、正解の分からない質問として 6 時間答えを探した）。
+    （演出を足している最中のスクリプトで at が 59 行ずれ、正解の分からない質問として 6 時間答えを探した）。
     ワイルドカードで書いた at は見ない。"""
     for line in reversed(ids):
         pos, got = _line_pos(line), texts.get(line)
@@ -141,9 +141,9 @@ def _nearest_answers(answers: tuple[Answer, ...], ids: list[str], texts: dict[st
                      shift: int = 0) -> tuple[tuple[Answer, ...], list[tuple[Answer, str, str, str]],
                                           list[tuple[Answer, str, str]]]:
     """直近の本文の行（古い順）のうち、いちばん新しい行で at に当たる正解。その前の行で当たるものは、前の質問の正解なので含めない
-    （run 2026-11-08_2227: 質問が続く場面で、前の質問の正解まで当たり、前の質問の思い出を選び続けた）。
+    （質問が続く場面で、前の質問の正解まで当たり、前の質問の思い出を選び続けた）。
     at_text を書いた正解は、ゲームが出したその行の本文と比べ、違えば使わずに、(正解, 行, 出た本文, at_text) を2つめに返す
-    （run 2026-11-20_2206: スクリプトを直して行番号がずれ、at が隣の質問の行を指し、別の質問の正解で答え続けた）。
+    （スクリプトを直して行番号がずれ、at が隣の質問の行を指し、別の質問の正解で答え続けた）。
     at に当たる正解がない行でも、同じスクリプトで at から shift 行以内にあり、本文が at_text に当たれば、その行を質問の行とし、
     (正解, at, 行) を3つめに返す（スクリプトに行を足し引きしただけで、正解が使えなくならないため）。"""
     texts = texts or {}
@@ -191,10 +191,10 @@ class FuzzRun:
     responsive: set[tuple[str, str]] = field(default_factory=set)  # (状態, 操作) のうち、反応があったもの
     hits: Counter[tuple[str, str]] = field(default_factory=Counter)  # (状態, 操作) ごとの、反応があった回数
     # 押すと切り替わる操作（トグル、押すと設定の値だけが変わるもの）。オンになったあとは、もう一度押しても何も起きない
-    # ことがあるので、応答確認に使わない（run 2026-11-14_2214: 押してロードに切り替えたタブを応答確認で押し直し、S-01 にした）
+    # ことがあるので、応答確認に使わない（押してロードに切り替えたタブを応答確認で押し直し、S-01 にした）
     switches: set[str] = field(default_factory=set)
     # 押すと設定の値だけが変わったボタン（label）→ 変わった設定と、押したあとの値。同じ値のときに押して反応しないのは、
-    # 「選ばれている値を押しても作用しない」ことを確かめた押下で、不具合としない（run 2026-11-14_2214: 選ばれている
+    # 「選ばれている値を押しても作用しない」ことを確かめた押下で、不具合としない（選ばれている
     # 言語・文字の速さの選択肢を押して S-05 にした）
     setting_effects: dict[str, dict[str, Any]] = field(default_factory=dict)
     # プロファイルの [screens.<menu>] silent（押しても反応しないのが仕様のボタン）。"<menu>/<ボタンの name>"
@@ -487,7 +487,7 @@ async def in_daemon_thread(fn: Callable[..., Any], *args: Any) -> Any:
     """fn をデーモンのスレッドで呼んで待つ。
 
     asyncio.to_thread のスレッドは、プロセスの終了のときに Python が終わるのを待つ。戻らない呼び出しがあると、
-    ランが終わってもプロセスが終わらない（2026-11-22 のラン: 画面の文字の読み取りが戻らず、終了で止まり続けた）。
+    ランが終わってもプロセスが終わらない（画面の文字の読み取りが戻らず、終了で止まり続けた）。
     デーモンのスレッドは終了のときに待たれない。待つのをやめた（asyncio.wait_for で打ち切った）あとに戻っても、結果は捨てる。
     """
     loop = asyncio.get_running_loop()
@@ -533,7 +533,7 @@ class FuzzSession:
         self.publish = publish
         self.launch = launch
         # ランの最初の起動とみなすか（既定は起動 #0）。セーブの場所が違って起動し直したときは、ゲームがまだ何も進めて
-        # いないので、最初の起動と同じく扱う（run 2026-11-21_1738: 起動し直したとみなして続きから遊ぼうとし、
+        # いないので、最初の起動と同じく扱う（起動し直したとみなして続きから遊ぼうとし、
         # セーブがなく 180 秒むだにした）
         self.first = launch == 0 if first is None else first
         self.on_expect_exit = on_expect_exit
@@ -761,7 +761,7 @@ class FuzzSession:
         if (ev.kind == "save" and d.get("phase") == "start" and self.run.flow.active is None
                 and self.run.resume_until is None and str(d.get("slot")) not in self.run.experience.internal_saves):
             # ゲームが自分でロードするセーブ（寄り道から本編に戻るためのものなど）は、セーブの画面のスロットに残らないので、
-            # 続きから遊ぶときに探せない。終了を試す前のセーブに数えない（run 2026-11-18_1622: そのセーブを数えて終了を試し、
+            # 続きから遊ぶときに探せない。終了を試す前のセーブに数えない（そのセーブを数えて終了を試し、
             # 起動し直したら自分のセーブが見つからず、10 分前のオートセーブに戻った）
             self.run.saved_t = time.monotonic()
             self.run.saved_wall = time.time()
@@ -778,7 +778,7 @@ class FuzzSession:
         """選んだ選択肢のあと、scene が変わってからロードせずに同じ選択肢へ戻ってきた: その選択肢は回り道。
 
         バッドエンドの本文も、まだ見ていない本文なので進行に数える。そのままだと、次から回り道の選択肢を優先してしまう
-        （run 2026-11-27_1400: バッドエンドに入る選択肢が、ほかの選択肢より進行の割合が高くなっていた。バッドエンドの
+        （バッドエンドに入る選択肢が、ほかの選択肢より進行の割合が高くなっていた。バッドエンドの
         終わりのボタンで選択肢の前に戻れるゲームでは、ロードせずに同じ選択肢へ戻ってくる）。進行の数を取り消し、巻き戻しに
         数える。同じ scene の中で戻ってきたもの（巻き戻しの操作など）は数えない。"""
         pick = self._choice_picks.pop(place, None)
@@ -827,7 +827,7 @@ class FuzzSession:
 
     def _track_toggle(self, ev: Event) -> None:
         """キーを押した直後に出たモーダルに、そのキーを覚える。ボタンがないまま抜けられなければ、同じキーをもう一度押す
-        （人も、キーを押して画面が変わったら、同じキーで戻そうとする。run 2026-11-16_1001: スペースで UI を隠す機能が、
+        （人も、キーを押して画面が変わったら、同じキーで戻そうとする。スペースで UI を隠す機能が、
         スペースの連打のあと隠れたままになり、Esc・右クリック・本文送りでは戻らなかった）。"""
         name = str(ev.data.get("name"))
         if ev.kind == "menu_close":
@@ -999,15 +999,15 @@ class FuzzSession:
         """モーダルな画面が開いていて、ゲームが本文送りの入力を止めたまま mute_check_sec たったら、1 回だけ本文送りを押す。
 
         メニューを開いているあいだに本文送りを止めるのは仕様なので、S-02 は、本文送りを押しても進まないことを確かめたあとは、
-        モーダルが閉じるまで数えない（run 2026-11-17_1204: ロード・設定の画面にいるだけで S-02 を出し、再起動した）。
+        モーダルが閉じるまで数えない（ロード・設定の画面にいるだけで S-02 を出し、再起動した）。
         人もメニューを開いたまま本文を送ろうとすることがあるので、押して確かめる。モーダルが閉じるか、入力が戻ったら数え直す。
         人が本文を送ろうとするときはボタンのない場所を押すので、advance_point にボタンがあれば、ボタンのない場所を押す
-        （run 2026-11-18_1004: ロードの画面で advance_point にあったセーブのスロットを押し、古いセーブをロードした）。
+        （ロードの画面で advance_point にあったセーブのスロットを押し、古いセーブをロードした）。
         ボタンのない場所がなければ、押さずに確かめたことにしない。
         """
         st = self.state
         # 入力が戻ってから止め直されたら、数え直す。S-02 は入力が戻ったときに確かめたことを取り消すので、操作の合間に戻って
-        # 止め直されたのを見逃すと、確かめ直さないまま検出される（run 2026-11-27_1400: スキップのボタンを押した結果を
+        # 止め直されたのを見逃すと、確かめ直さないまま検出される（スキップのボタンを押した結果を
         # 待つあいだの 3 秒だけ入力が戻り、そのあと思い出の一覧で本文送りを押さないまま 120 秒たって S-02 になった）
         if st.top_modal() is None or not st.advance_muted or st.mute_epoch != self._mute_epoch:
             self._mute_since, self._mute_checked = None, False
@@ -1062,7 +1062,7 @@ class FuzzSession:
 
     def _back_to_question(self) -> None:
         """質問から離れる時間が過ぎた。その質問にもう一度、流れに沿って答える（思い出を読み進めて、答えが見つかることがある。
-        run 2026-11-16_2241: 44 分かけて答えられた質問があった）。"""
+        44 分かけて答えられた質問があった）。"""
         run = self.run
         run.rest_until = None
         run.flow.timed_out.clear()
@@ -1137,7 +1137,7 @@ class FuzzSession:
         # 選べるもの（候補）: 選択肢は見えているもの、ボタンは手順の画面の一覧の台帳（画面の外の項目も含む。目標として
         # そこへ向かうため）。押しても反応しないと分かっているもの（押せない・伏せ字、押して反応がなかった、文字で空と
         # 分かる）は選ばない。見た目だけで押せなさそうと見たもの（暗い、反応しなかったものと同じ見た目）は、順番を後ろにする
-        # （人も、明るいものが外れなら暗いものも試す。絵柄が暗いだけで選べるものがある。run 2026-11-05_1346）
+        # （人も、明るいものが外れなら暗いものも試す。絵柄が暗いだけで選べるものがある）
         quiet = self._quiet() | run.silent
         sure = (run.silent - self._trusted()) | inactive(self.state.targets(), run.inactive_words, run.masked_chars)
         done = tracker.done_steps()
@@ -1155,7 +1155,7 @@ class FuzzSession:
         if known and not wrong:
             # 正解は、このランで一度答えて試し終えた枝でも選ぶ（タイトルから遊び直して同じ質問に着いたなど）。ただし、この
             # ランでゲームが外れと判定したものは選び直さない。正解の照らし方を誤ったとき（読んだ文字の取り違え、プロファイルの
-            # 正解が古い）に、同じ外れを答え続けないため（run 2026-11-10_2135: 同じ外れを 199 回答えた）
+            # 正解が古い）に、同じ外れを答え続けないため（同じ外れを 199 回答えた）
             fresh |= {o for o in known if (tracker.ctx, (*tracker.path, o)) not in tracker.wrong_now}
         elif known and wrong and fresh <= known and options - known:
             # わざと外れを答えるのに、まだ答えたことのない外れがない: 外れと分かっているもののうち、選んだ回数の少ないもの
@@ -1170,31 +1170,31 @@ class FuzzSession:
         if options and not fresh:
             if not wrong:
                 # わざと外れを答えるときは、外れと分かっている組み合わせも答えてよいので、試し終えたとは書かない
-                # （run 2026-11-20_0932: 選んだ思い出の言葉が、どれも前のランまでに外れと分かっていたので、正解が分かって
+                # （選んだ思い出の言葉が、どれも前のランまでに外れと分かっていたので、正解が分かって
                 # いる質問で「すべて試しても先に進めなかった」と書いた）
                 tracker.note_exhausted()
             # 試せる組み合わせをすべて試した。ほかの道もないので、このランで選んだ回数の少ないものから選び直す
-            # （同じものを選び続けない。run 2026-11-07_1343: 2 つとも外れと覚えた選択肢で、先頭の「話す」を 16 回選んだ）
+            # （同じものを選び続けない。2 つとも外れと覚えた選択肢で、先頭の「話す」を 16 回選んだ）
             fresh = tracker.least_picked(options)
         # いま選んでいるもの（思い出）の枝を試し終えた（言葉をすべて試した、言葉の一覧が空の行き止まり）のに、
         # その先の決まったボタン（言葉を選ぶ）の手順か、選べるものが1つもない手順の画面にいる。人が一覧に戻って選び直すように、
         # 手順の操作は優先せず、流れから外れるボタン（要約を閉じる・一覧に戻る）を優先して前の手順へ戻る
-        # （run 2026-11-06_1646: 言葉のない思い出で、「言葉を選ぶ」と空の言葉の一覧を閉じるのを繰り返した）
+        # （言葉のない思い出で、「言葉を選ぶ」と空の言葉の一覧を閉じるのを繰り返した）
         # ただし、質問の組み合わせをすべて試し終えていて、ほかに選び直す道がないときは戻らずに答え直す（上の least_picked）。
         # 戻ると、選ぶ手順でまた選び直し、その先でまた戻る、をくり返す
-        # （run 2026-11-12_0959: 言葉を選ぶ → 「この言葉で答える」の画面から一覧へ戻る、を 3 時間 15 分くり返した）
+        # （言葉を選ぶ → 「この言葉で答える」の画面から一覧へ戻る、を 3 時間 15 分くり返した）
         spent = (step is not None and tracker.spent() and not tracker.all_spent()
                  and (not step.picks or not options))
         if wrong and spent and not tracker.dead_path():
             # わざと外れを答える: 外れと分かっている枝でも、そのまま答える（行き止まりの枝だけ戻る）。戻ると、同じ思い出の
-            # 言葉を選んでは戻る、をくり返す（run 2026-11-20_0932: 外れを答えるまでに、言葉を選んでは戻るのを 1 分半続けた）
+            # 言葉を選んでは戻る、をくり返す（外れを答えるまでに、言葉を選んでは戻るのを 1 分半続けた）
             spent = False
         # 正解が分かっている質問で、正解に沿う候補が見えていたのに別のものを選んでいた（正解へ向かう途中で、ふだんの操作で
         # 別の項目を押した）。そのまま答えに進まず、試し終えた枝と同じく前の手順へ戻って選び直す
         spent = spent or (off and step is not None)
         goal = None if spent or press_ans else self._flow_goal(row, fresh, quiet, texts, known, wrong)
         # 正解が分かっている質問で、正解に沿う候補がまだ見つからないまま台帳を埋めている: 見えている候補は押さず、一覧を
-        # 見終えてから選ぶ（run 2026-11-20_0932: 一覧を見ている途中で、見えていた別の思い出を押した。正解の思い出は、
+        # 見終えてから選ぶ（一覧を見ている途中で、見えていた別の思い出を押した。正解の思い出は、
         # 開示される前に読んだ伏せ字のまま台帳に残っていて、見にいけば読み直せた）
         searching = (goal is None and not spent and not wrong and known is not None and not known
                      and row is not None and bool(run.ledger.unshown(row)))
@@ -1218,7 +1218,7 @@ class FuzzSession:
             elif o is not None and step is not None and step.picks:
                 # 選ぶ手順: 目標（決めた順番の先頭）だけを優先する。正解が分からなければ、ほかの候補はふだんの重み。試し終えたものは後回し
                 # 正解が分かっている質問（わざと外れを答えるときを除く）では、ほかの候補も後回しにする。目標へ動かしている途中で
-                # 別の候補を押さないように（run 2026-11-08_2022: 正解へ向かう途中で、見えていた別の思い出を押して読み始めた）
+                # 別の候補を押さないように（正解へ向かう途中で、見えていた別の思い出を押して読み始めた）
                 f = boost if o == goal else (low if o in options and (o not in fresh or (known and not wrong) or searching)
                                              else 1.0)
             elif o is not None:
@@ -1226,7 +1226,7 @@ class FuzzSession:
             if f >= boost and not spent:
                 # 流れの手順の操作は、同じ質問に答え直すたびに同じボタン（言葉を選ぶ・この言葉で答える・答えを決める）を押す。
                 # 押した回数で重みを下げる（novelty）と、答え直すほど流れの優先が薄れ、ドラッグ・Esc などの寄り道が増える
-                # （run 2026-11-06_1418: 「この言葉で答える」を 45 回押したあとは、手順の外の操作のほうが多くなった）。
+                # （「この言葉で答える」を 45 回押したあとは、手順の外の操作のほうが多くなった）。
                 # 同じ組み合わせを繰り返さないことは、試行錯誤（exhausted・tried）で見る
                 op = dataclasses.replace(op, novelty=False, by="flow", goal=o if o == goal else None)
             out.append(op.scaled("flow", f))
@@ -1301,7 +1301,7 @@ class FuzzSession:
 
     def _tour_paused(self) -> bool:
         """区間・ゲームの流れの途中・言語を戻しているあいだ・続きから遊ぶあいだは、設定を変えに行かない
-        （run 2026-11-17_2240: 起動し直した直後、ロードする前にタイトルから設定の画面へ行った）。"""
+        （起動し直した直後、ロードする前にタイトルから設定の画面へ行った）。"""
         run = self.run
         return run.burst is not None or run.flow.active is not None or run.resume_until is not None or (
             self._locale_off() and not run.locale_missing)
@@ -1338,7 +1338,7 @@ class FuzzSession:
         out = run.tour.apply(cands, set(self.state.menus), self.state.settings,
                              exp.setting_buttons, exp.setting_routes, guarded)
         # 足したボタンのうち、変えに行く設定のために押すもの（by="settings"）だけを残す。ほかは通常の操作として押さない
-        # （run 2026-11-17_1400: 解像度を変えに行くあいだに、フルスクリーンのボタンを通常の操作で押した）
+        # （解像度を変えに行くあいだに、フルスクリーンのボタンを通常の操作で押した）
         return [op for op in out if op.by == "settings" or op.target is None or op.target.label not in added]
 
     def _apply_locale(self, cands: list[Op]) -> list[Op]:
@@ -1452,7 +1452,7 @@ class FuzzSession:
         # 見た目で押せなさそうか（quiet）は、見えているボタンしか測れない（暗い、押しても反応しなかったものと同じ見た目）。
         # 画面の外へ出たボタンは、最後に見えていたときの判定を使う。いまの判定だけで並べると、目標が見えて quiet になる
         # たびに、画面の外の quiet でないものに目標が移り、逆の向きへ動かして行き来し続ける
-        # （run 2026-11-13_0959: 一覧の上下にある 2 つを目標にし直し続け、100 分スクロールだけを続けた）
+        # （一覧の上下にある 2 つを目標にし直し続け、100 分スクロールだけを続けた）
         measured = {label for values in self._values.values() for label in values}
         for o in fresh & measured:
             run.quiet_seen[o] = o in quiet
@@ -1566,7 +1566,7 @@ class FuzzSession:
     def _off_answer(self) -> bool:
         """正解が分かっている質問で、前の選ぶ手順で正解に沿う候補が見えていたのに、別のものを選んでいるか。
 
-        run 2026-11-19_2230: 正解の思い出へ方向キーで向かったが一覧が動かず、ふだんの操作で別の思い出を押した。流れは
+        正解の思い出へ方向キーで向かったが一覧が動かず、ふだんの操作で別の思い出を押した。流れは
         その思い出のまま言葉を選び、正解が分かっている質問に外れを答えた（正解に沿う候補がないと、自由に選ぶため）。
         正解がまだ見えていない（伏せ字・まだ開示されていない）選ぶ手順では、覚えていないので外れとみなさない。"""
         run, tracker = self.run, self.run.flow
@@ -1604,7 +1604,7 @@ class FuzzSession:
             self._note_answer(*leaf)
         if leaf is not None and self._locale_off():
             # プロファイルと違う言語で答えた: 選んだものの文字が正解の文字と比べられないので、当たり外れを数えない
-            # （run 2026-11-12_2156: 英語で答えた外れのはずの答えを、外れと照らし合わせられずに「先へ進んだ」と記録した）
+            # （英語で答えた外れのはずの答えを、外れと照らし合わせられずに「先へ進んだ」と記録した）
             run.locale_unjudged += 1
             tracker.forget_answer()
             return
@@ -1748,13 +1748,13 @@ class FuzzSession:
         """続きから遊ぶあいだは、「続きから」のボタンと、いちばん新しいセーブ済みのスロットを先に押し、「はじめから」を
         後回しにする。見えているスロットがどれも空（文字で分かる）なら、ページを送るボタンを先に押す。
         続きから遊ぶとき以外は、セーブ済みのスロットに saved_slot_factor を掛ける（既定 0 で押さない。自分のセーブのロードは
-        目的があるときだけにする。run 2026-11-06_1012 で、いまの章から前の章のセーブをロードして 12 分やり直した）。"""
+        目的があるときだけにする。いまの章から前の章のセーブをロードして 12 分やり直した）。"""
         run, hints = self.run, self.run.save_hints
         if run.resume_until is not None and now >= run.resume_until:
             if run.resume_best is not None and run.resume_settled is None:
                 # 時間切れでも、探すあいだにセーブを見ていれば、はじめから遊ばずにそのうちいちばん新しいものをロードしに行く。
                 # 時間切れのあとはセーブ済みのスロットを押さない（saved_slot_factor）ので、残る道が「はじめから」だけになる
-                # （run 2026-11-17_2240: 自分のセーブを探して 180 秒たち、はじめから遊んで自動セーブを上書きし、以降の起動は
+                # （自分のセーブを探して 180 秒たち、はじめから遊んで自動セーブを上書きし、以降の起動は
                 # どれも前半から読み直した）。もう resume_sec のあいだ続け、それでもロードできなければ終える
                 run.resume_until = now + float(self.cfg["resume_sec"])
                 self._settle_resume(f"{float(self.cfg['resume_sec']):g} 秒のうちに自分のセーブが見つからなかった")
@@ -1777,7 +1777,7 @@ class FuzzSession:
                     if op.target is not None and op.target.label in labels else op for op in cands]
         boost, low = float(self.cfg["resume_factor"]), float(self.cfg["resume_new_game_factor"])
         # ロードしても進めなかったセーブ（同じスロットに同じ文字）は選ばない。選ぶと、起動し直すたびに同じところで止まる
-        # （run 2026-11-11_2135: 止まった状態でセーブしたスロットを 14 回ロードし、再起動の上限で打ち切った）
+        # （止まった状態でセーブしたスロットを 14 回ロードし、再起動の上限で打ち切った）
         bad = {t.label for t in saved if t.label in run.bad_saves and run.bad_saves[t.label] == t.text}
         saved = [t for t in saved if t.label not in bad]
         run.resume_texts = {t.label: t.text for t in saved}
@@ -1785,7 +1785,7 @@ class FuzzSession:
         # 選ばないセーブは、ページを送るかを決めるときは空のスロットと同じに扱う
         empty = inactive(targets, run.inactive_words, run.masked_chars) | bad
         # 文字を読めたのに日時がないスロットも、ロードするセーブではない。空を表す語（Empty）の読み違いで空と分からない
-        # スロットが1つでもあると、ページを送らずに「はじめから」を押す（run 2026-11-11_1007: 9 個のうち 2 個を
+        # スロットが1つでもあると、ページを送らずに「はじめから」を押す（9 個のうち 2 個を
         # 「Emply」と読み、セーブのある 3 ページ目以降を探さなかった）
         empty |= {t.label for t in targets if t.text and not hints.saved(t)}
         paging = not saved and bool(stuck_rows(self.state, empty))
@@ -1807,25 +1807,25 @@ class FuzzSession:
         # 次のページがなければ探せないので、見えているものでよいとする
         elif saved and has_next and self._older_than_own_save(newest, {t.label: t.text for t in saved}):
             # 見えているセーブは、どれもこのランで最後にセーブしたときより古い。人は自分がどこにセーブしたかを覚えていて、
-            # ほかのページを探す（run 2026-11-06_2157: 22:44 に 16 番へセーブしたのに、起動し直したあと 1 ページ目の
+            # ほかのページを探す（22:44 に 16 番へセーブしたのに、起動し直したあと 1 ページ目の
             # 22:00 のセーブをロードし、44 分前に戻った）
             newest, paging = set(), True
         if paging:
             # ページを送って探すと決めたら、一覧の探索（台帳を埋める・向きを決めずに探す）はしない。起動し直した直後は
             # 台帳が空で、空のスロットが一覧の目標（重み list_factor）になり、ページ送りより先に選ばれる
-            # （run 2026-11-10_0957: ページを送ると決めたのに、空のスロットを押す一覧の探索が 97% で選ばれ、ページを
+            # （ページを送ると決めたのに、空のスロットを押す一覧の探索が 97% で選ばれ、ページを
             # 一度も送らないまま「はじめから」を押した）
             cands = [op for op in cands if op.by not in ("list", "blind")]
             # 探すあいだは、ページを送るボタンだけを押して 1 ページずつ見る。人は自分のセーブを探すとき、ページを順に
             # めくる。ほかのボタンも候補に残すと、ページ番号のボタンで飛んだり画面を出たりして、見ていないページが残る
-            # （run 2026-11-17_2240: 11 ページのうち、自分のセーブのある 2 ページ目だけ一度も開かないまま 180 秒たった）
+            # （11 ページのうち、自分のセーブのある 2 ページ目だけ一度も開かないまま 180 秒たった）
             nexts = [op for op in cands
                      if op.kind == "click" and op.target is not None and op.target.kind == "button"
                      and hints.next_page(op.target)]
             if nexts:
                 cands = nexts
         # いちばん新しいセーブ以外は押さない。一覧の探索（list）の重みで古いセーブを選ぶと、何章も戻る
-        # （run 2026-11-09_1358: 15:58 のセーブがあるのに 14:54 のセーブをロードし、5 章戻って 30 分やり直した）
+        # （15:58 のセーブがあるのに 14:54 のセーブをロードし、5 章戻って 30 分やり直した）
         stale = ({t.label for t in saved} - newest) | unread | bad
         out = []
         for op in cands:
@@ -1862,7 +1862,7 @@ class FuzzSession:
 
     def _saved_for_exit(self, now: float) -> bool:
         """終了ボタンを試してよいか。起動し直したら続きから遊べるように、save_before_exit_sec のうちにセーブしていなければ、
-        先に save_first_sec のあいだセーブしようとする（run 2026-11-06_1646: 22 分セーブしないまま終了ボタンを試し、
+        先に save_first_sec のあいだセーブしようとする（22 分セーブしないまま終了ボタンを試し、
         起動し直したらロードするセーブがなく、はじめから遊び直した）。流れの途中（質問に答えているあいだ）は待つ。"""
         run, fresh = self.run, float(self.cfg["save_before_exit_sec"])
         if fresh <= 0 or run.resume_until is not None:
@@ -1879,7 +1879,7 @@ class FuzzSession:
             return False
         if run.flow.active is not None:
             # 流れの途中の時間は数えない。流れの操作が先に選ばれてセーブの操作は選ばれず、流れの途中で時間切れになって
-            # 終了を試した（run 2026-11-10_0957: 流れの外にいた一瞬に数え始め、そのあとずっと流れの途中で、一度もセーブ
+            # 終了を試した（流れの外にいた一瞬に数え始め、そのあとずっと流れの途中で、一度もセーブ
             # しないまま流れの途中で終了を試し、約 2 時間前のセーブに戻った）
             run.save_first_until += now - (now if run.save_first_checked is None else run.save_first_checked)
             run.save_first_checked = now
@@ -1897,7 +1897,7 @@ class FuzzSession:
     def _apply_save_first(self, cands: list[Op]) -> list[Op]:
         """セーブしようとするあいだは、セーブするボタン（save_hints.save）と、それがある画面の空きのスロット（文字で空と
         分かるもの）を先に押す。セーブするボタンが見えていなければ、前にそのボタンを見た画面の開き方（右クリックなど）を
-        先に押す。一覧の台帳を埋める・一覧の目標へ向かう操作はしない（run 2026-11-18_1622: セーブしようとした 180 秒の
+        先に押す。一覧の台帳を埋める・一覧の目標へ向かう操作はしない（セーブしようとした 180 秒の
         大半を、本文の履歴の一覧を動かすのに使い、セーブできないまま終了を試した。起動し直したら scene の始めの自動セーブ
         まで戻った）。"""
         run, hints = self.run, self.run.save_hints
@@ -1912,7 +1912,7 @@ class FuzzSession:
         if run.flow.active is not None:
             # 流れの途中は、セーブしようとする時間を数えない（_saved_for_exit）のと同じく、セーブの操作も優先しない。
             # 優先すると、流れの画面の上で反応しない右クリックを押し続け、時間も数えないので終わらない
-            # （run 2026-11-19_2230: 一覧の画面の上で 30 分に 329 回、45 分に 289 回、右クリックを押し続けた）
+            # （一覧の画面の上で 30 分に 329 回、45 分に 289 回、右クリックを押し続けた）
             return cands
         cands = [op for op in cands if op.by != "list"] or cands
         boost = float(self.cfg["save_first_factor"])
@@ -2248,7 +2248,7 @@ class FuzzSession:
 
     def _keyless_list(self, menu: str, how: str) -> bool:
         """一覧の目標へ方向キーで動かしても、続けて list_key_give_up 回近づかなかったら、その画面は以後ホイール・ドラッグで
-        動かす（run 2026-11-19_2230: 一覧が開いた直後はどの項目にもフォーカスがなく、方向キーでは一覧が動かなかった。
+        動かす（一覧が開いた直後はどの項目にもフォーカスがなく、方向キーでは一覧が動かなかった。
         キーボード中心ではホイール・ドラッグを入れないので、画面の外にある質問の正解の項目に届かず、別の項目で答えた）。
         いま画面を keyless_lists に入れたら True。"""
         style = self.run.input_style
@@ -2328,7 +2328,7 @@ class FuzzSession:
         回数が answered_miss_limit 未満のもの。1回反応しなかっただけでは、反応しないボタンとして後回しにしない。
 
         続けて何度も反応しなければ、いまは押せない（ゲームの進み具合が変わって、開示済みだった思い出がロックされているなど）
-        として、ほかのボタンと同じに後回しにする（run 2026-11-06_2050: 前に押して読めた思い出のサムネが、起動し直してロード
+        として、ほかのボタンと同じに後回しにする（前に押して読めた思い出のサムネが、起動し直してロード
         したあとはロックされていて、反応しないのに約 7 分で 227 回押し続けた）。"""
         run = self.run
         limit = int(self.cfg["answered_miss_limit"])
@@ -2363,7 +2363,7 @@ class FuzzSession:
         """押しても反応しないと見込んでいるボタン（暗い、文字で空と分かる、押しても一度も反応しなかったもの・それと
         同じ見た目のもの）の label。一度も反応しなかったボタンは S-05 の対象でないので、押し直しても待つ時間は短くてよい。"""
         # 前のランまでに押して先へ進んだボタン（タイトルの「はじめから」など）は、1回反応しなかっただけでは後回しにしない
-        # （画面が切り替わる途中に押して反応しなかったなど。run 2026-11-06_1830: 起動直後に「はじめから」を1回押して反応せず、
+        # （画面が切り替わる途中に押して反応しなかったなど。起動直後に「はじめから」を1回押して反応せず、
         # 以後ほとんど押さずに、設定やロード画面の開け閉めを 4 分続けた）
         silent = self.run.silent - self._trusted()
         return (self._dim | self._locked_alike() | silent
@@ -2485,7 +2485,7 @@ class FuzzSession:
 
     def _revive(self, label: str, why: str) -> None:
         """押しても反応しなかったボタンが、そのあと開示された。反応しないボタンから外し、押せるかを未確認に戻して、
-        流れの候補・一覧の目標に入れ直す（run 2026-11-07_1511: 開示前に押して反応しなかった思い出「No.012」が、
+        流れの候補・一覧の目標に入れ直す（開示前に押して反応しなかった思い出「No.012」が、
         質問の時点では開示されていたのに候補から外れたままで、「試せる組み合わせをすべて試した」で止まった）。"""
         run = self.run
         run.silent.discard(label)
@@ -2604,7 +2604,7 @@ class FuzzSession:
             for label in values if dk else ():
                 now = label in dk
                 # 文字で空と分かるもの（空のセーブスロットなど）は、明るさが揺れて明るく見えても先に押さない
-                # （run 2026-11-06_1830: 空のスロットを「明るくなった」として次々に先に押し、ロード画面で空のスロットを押し続けた）
+                # （空のスロットを「明るくなった」として次々に先に押し、ロード画面で空のスロットを押し続けた）
                 empty = text_inactive(texts.get(label), run.inactive_words, run.masked_chars)
                 if run.dim_history.get(label) and not now and label not in run.bright_noted and not empty:
                     run.bright_noted.add(label)
@@ -2653,7 +2653,7 @@ class FuzzSession:
     async def _texts_changed(self, pressed: Target) -> bool:
         """押しても画面の並びが変わらなかったとき、同じ画面のほかのボタンの文字を読み直し、押す前に読んだ文字から
         変わったか。ページを送る・タブを切り替えるボタンは、スロットの文字だけが入れ替わり、ボタンの名前の並びは
-        変わらない（run 2026-11-14_2214: セーブ画面のページのボタンを、押してページが替わったのに「反応しない」とした）。
+        変わらない（セーブ画面のページのボタンを、押してページが替わったのに「反応しない」とした）。
         前に文字を読めたボタンがなければ、撮らずに False を返す。"""
         run = self.run
         if not self.cfg["read_text"] or run.read_off:
@@ -2687,7 +2687,7 @@ class FuzzSession:
     async def _ocr(self, read: Callable[[Shot], Any], shot: Shot) -> Any:
         """画面の文字を読む（OS の文字認識）。read_text_timeout_sec で戻らなければ、このランでは読むのをやめて None を返す。
 
-        2026-11-22 のラン: macOS の Vision が戻らず、操作が 3 時間止まった。止まった文字認識は同じプロセスでまた呼んでも
+        macOS の Vision が戻らず、操作が 3 時間止まった。止まった文字認識は同じプロセスでまた呼んでも
         止まるおそれがあるので、起動し直しても読まない。戻らないスレッドが終了を止めないよう、デーモンのスレッドで呼ぶ。
         """
         timeout = float(self.cfg["read_text_timeout_sec"])
@@ -2745,7 +2745,7 @@ class FuzzSession:
         伏せ字（「？？？」）は文字で分かるので、そのまま押せない見た目とする。半透明・灰色は、後ろの絵や絵柄で変わる
         （半透明の右クリックメニューで、背景によって 1 つのボタンだけ薄く見えた。サムネイルの並びで、色の少ない絵が灰色に
         見えた）。本当に押せない見せ方なら、見るたびにそう見えるので、このランで測った回の disabled_look_min_share 以上で
-        そう見えたもの（disabled_look_min_seen 回以上測ったもの）だけにする（run 2026-11-17〜2026-11-23 の V-07 の 8 件は、
+        そう見えたもの（disabled_look_min_seen 回以上測ったもの）だけにする（V-07 の誤検知 8 件は、
         どれも半分未満の回でしかそう見えていなかった。そのうち右クリックメニューのボタンは、押せないのが仕様ではなかった）。"""
         if label not in self._disabled:
             return False
@@ -2760,11 +2760,11 @@ class FuzzSession:
 
         画面を動かす操作（方向キー・Enter・ドラッグ・ホイール。一覧を探す操作も）は、フォーカスやスクロール位置で
         結果が変わるので使わない。いま押しても反応しないと見込んでいるボタン（暗い、文字で空と分かる）と、
-        この応答確認ですでに反応がなかった操作も使わない（run 2026-11-12_0959: セーブで反応したスロットを、
+        この応答確認ですでに反応がなかった操作も使わない（セーブで反応したスロットを、
         ロードの画面で空きのスロットとして押して S-01 にした）。押すと切り替わるもの（トグル、押すと設定の値だけが
-        変わるもの）も使わない。すでにオンなら、押しても何も起きない（run 2026-11-14_2214）。
+        変わるもの）も使わない。すでにオンなら、押しても何も起きない。
         同じ状態で response_min_hits 回以上反応したものだけを使う。1 回反応しただけの操作は、たまたま画面が変わったのと
-        重なっただけのことがある（run 2026-11-25_2142: バックログで 1 回だけ反応とみなした右クリックで確かめ、S-01 にした）。
+        重なっただけのことがある（バックログで 1 回だけ反応とみなした右クリックで確かめ、S-01 にした）。
         _verify_retry の操作は、反応がなかったあとでも（押しても反応しないと見込むようになっていても）、もう一度押すために使う。"""
         quiet = self._quiet()
         return [op for op in cands
@@ -2779,11 +2779,11 @@ class FuzzSession:
         """応答確認の操作に反応がなかったら、前に反応があった別の操作で、もう一度確かめるか（そのときは S-01 を出さない）。
 
         同じ画面でも、モード・スクロール位置・スロットの中身で、前に反応した操作が今は何も起こさないことがある
-        （run 2026-11-12_0959: すでに選ばれているタブ、端までスクロールした一覧のスクロールバー、空きのスロット）。
+        （すでに選ばれているタブ、端までスクロールした一覧のスクロールバー、空きのスロット）。
         反応がなかった操作は、この状態では応答確認に使わない。
         ほかに使える操作がなければ、同じ操作をもう一度押して確かめる（1 回だけ）。画面が開く演出のあいだは入力を受けない
         ゲームがあり、開いてすぐに押すと反応しない。もう一度押すときは、1 回目で timeout_sec 待ったあとなので、演出は
-        終わっている（run 2026-11-25_2142: 開いて 1 秒のバックログで、それまで 8 回とも反応した Esc に反応がなく、S-01 にした）。"""
+        終わっている（開いて 1 秒のバックログで、それまで 8 回とも反応した Esc に反応がなく、S-01 にした）。"""
         if not verify:
             return False
         if responded:
@@ -2898,7 +2898,7 @@ class FuzzSession:
         if expected is not None and not responded and op.target is not None:
             self._confirm_silent(expected, op.target)
             # 反応しなくて正しい押下でも、一覧の目標なら押し終えたので外す。押せる・押せないは台帳に書かない
-            # （run 2026-11-17_1400: 選ばれている音量のスライダーを、明るくなった目標として 46 回押し続けた）
+            # （選ばれている音量のスライダーを、明るくなった目標として 46 回押し続けた）
             self._drop_list_goal(op.target.label)
         elif op.target is not None and op.target.kind == "button":
             (self.run.silent.discard if responded else self.run.silent.add)(op.target.label)
@@ -2922,7 +2922,7 @@ class FuzzSession:
         if responded and op.target is not None:
             # ボタンで開いた画面は寄り道（一覧の目標の決め方を変える）。押す前から開いていた画面（ボタンのない・モーダルで
             # ない状態で後ろに残っていて、ボタン付きで出し直されたもの）は、押したボタンで開いたとしない
-            # （run 2026-11-07_0849: 思い出を読むあいだボタンなしで残っていた、ゲームが開いた思い出の一覧を、要約を閉じたら
+            # （思い出を読むあいだボタンなしで残っていた、ゲームが開いた思い出の一覧を、要約を閉じたら
             # 「要約を閉じるボタンで開いた寄り道」とみなした）
             for name in self.state.screens()[1] - screens_before[1]:
                 if name in self.state.menus and name not in menus_before:
@@ -3094,7 +3094,7 @@ class FuzzSession:
             return
         if key in self.run.answered or key in self.run.experience.progressed_targets():
             # 前にゲームの中で反応したボタン。ほかのアプリ（前に開いた Web サイトのブラウザなど）が、あとから前面に出ていた
-            # だけなので、external とはしない（run 2026-11-06_1830: ロード画面の「戻る」「次のページ」を external と確定し、
+            # だけなので、external とはしない（ロード画面の「戻る」「次のページ」を external と確定し、
             # 1回のランで1回しか押さなくなって、ロード画面から抜けにくくなった）。ゲームを前面に戻し、押し直せるようにする
             try:
                 await asyncio.to_thread(self.pointer.ensure_front)
@@ -3175,7 +3175,7 @@ class FuzzSession:
     def _drain_fits(self) -> None:
         """ウィンドウが画面からはみ出していて、タイトルバーをドラッグして戻そうとした記録を、イベントとハーネスの記録にする。
         ゲームの設定でウィンドウを大きくすると、左上を動かさずに広がって、右や下のボタンが画面の外に出ることがある
-        （run 2026-11-14_2214: 画面の右下に置いたウィンドウを 1600x900 にして、下のボタンが押せずに 222 分進めなかった）。"""
+        （画面の右下に置いたウィンドウを 1600x900 にして、下のボタンが押せずに 222 分進めなかった）。"""
         pointer = self.pointer
         fits = getattr(pointer, "fits", None)
         if not fits:
@@ -3271,12 +3271,12 @@ class FuzzSession:
     def _skip_key(self) -> str | None:
         """読んだことのある本文をスキップで送れるなら、押し続けるキー（入力の送り手の名前）。送れなければ None。
 
-        人は、前に読んだところに戻ってきたら、スキップで送る（run 2026-11-26_2218: ロードのたびに本文を 1 行ずつ送り直し、
+        人は、前に読んだところに戻ってきたら、スキップで送る（ロードのたびに本文を 1 行ずつ送り直し、
         124 分のあいだ 3888 行を読み直した）。いまの行がこのランで前にも届いていて、スキップの方式が既読だけ（未読の行に
         来るとゲームがスキップを止める）、スキップの入力が止められておらず、押しているあいだスキップするキーが分かるときだけ。
         押すたびに切り替えるキーは使わない（ゲームが先にスキップを止めると、もう一度押したときに逆にスキップを始めてしまう）。
         スキップしても本文が 1 行も届かなかった行では、次の行が届くまでスキップしない。いまの行を読んでいても、次の行が
-        未読ならゲームはスキップを止める（run 2026-11-27_1400: 読んだ範囲の最後の行でスキップを選び続け、何も送らないまま
+        未読ならゲームはスキップを止める（読んだ範囲の最後の行でスキップを選び続け、何も送らないまま
         14 分のあいだに 198 回、3 秒ずつ待った）。"""
         st = self.state
         if not bool(self.cfg["skip_read"]) or not st.reread or st.skip_muted or st.advance_muted:

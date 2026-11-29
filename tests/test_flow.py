@@ -360,7 +360,7 @@ def test_retrying_the_same_question_tries_other_answers():
 
 
 def test_same_question_after_different_wrong_replies():
-    # run 2026-11-06_1012: 外れへの返事の行が外れ方ごとに違い（318 行目と 323 行目）、同じ質問が別々に覚えられた。
+    # 外れへの返事の行が外れ方ごとに違い（318 行目と 323 行目）、同じ質問が別々に覚えられた。
     # また「言葉を選ぶ」を押したときと押さずに一覧が出たときで組み合わせが分かれ、同じ外れを何度も答えた
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads(TRIAL)["flow"]))
@@ -436,7 +436,7 @@ steps = [{ choose = true }]
 
 
 def test_all_wrong_answers_are_rotated_not_repeated():
-    # run 2026-11-07_1343: 2 つとも外れと覚えた選択肢で、先頭の「話す」を 16 回選んでバッドエンドを繰り返した。
+    # 2 つとも外れと覚えた選択肢で、先頭の「話す」を 16 回選んでバッドエンドを繰り返した。
     # 試せる組み合わせがないときは、このランで選んだ回数の少ないものから選び直す
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads("""
@@ -561,7 +561,7 @@ def _to_fragments(s, st, run, slots):
 
 
 def test_dim_options_are_tried_after_bright_ones():
-    # run 2026-11-05_1346: 「No.012 雨の日の約束」の言葉の一覧で、下の3枚（答えの「sample0101」を含む）が暗く写り、
+    # 「No.012 雨の日の約束」の言葉の一覧で、下の3枚（答えの「sample0101」を含む）が暗く写り、
     # 押せないとみなして選ばずに、上の3枚を試し終えたら「すべて試した」としていた。暗いものも、明るいものの次に試す
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads(ONCE_PROFILE)["flow"]))
@@ -589,7 +589,7 @@ def test_dim_options_are_tried_after_bright_ones():
 
 
 def test_empty_fragment_list_is_dead_end_and_reading_is_remembered():
-    # run 2026-11-05_1346: 言葉が1つも開示されていない思い出（一覧には戻るボタンだけ）を、選ぶたびに
+    # 言葉が1つも開示されていない思い出（一覧には戻るボタンだけ）を、選ぶたびに
     # 読み直していた。選べるものがない一覧は行き止まりとし、手順の順番から外れて読んだときも読んだと覚える
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads(ONCE_PROFILE)["flow"]))
@@ -620,7 +620,7 @@ def test_read_text_is_forgotten_when_menu_closes():
 
 
 def test_dim_options_wait_while_bright_one_is_off_screen():
-    # run 2026-11-05_1811: 質問の一覧で、開示済みの思い出（明るい）が画面の外にあり、見えているのはロック中（暗い）
+    # 質問の一覧で、開示済みの思い出（明るい）が画面の外にあり、見えているのはロック中（暗い）
     # ものだけだった。明るいものを試し終えたと誤って、ロック中の思い出を次々に押していた。画面の外の明るいものを先に探す
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads(ONCE_PROFILE)["flow"]))
@@ -637,7 +637,7 @@ def test_dim_options_wait_while_bright_one_is_off_screen():
 
 
 def test_going_back_restarts_from_that_step():
-    # run 2026-11-05_1856: まだ読んでいない思い出で「言葉を選ぶ」を押し、空の言葉の一覧から要約・思い出の一覧へ戻った。
+    # まだ読んでいない思い出で「言葉を選ぶ」を押し、空の言葉の一覧から要約・思い出の一覧へ戻った。
     # 流れが「言葉を選ぶ」のまま戻れず、思い出の一覧で何も優先せず、思い出を読まなくなった
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads(ONCE_PROFILE)["flow"]))
@@ -681,7 +681,7 @@ def test_going_back_restarts_from_that_step():
 
 
 def test_flow_fills_the_ledger_then_goes_to_an_off_screen_option():
-    # run 2026-11-05_2230: 質問の一覧が最後のほうで開き、見えている思い出 2 つの言葉をすべて試しても、一覧を動かさずに
+    # 質問の一覧が最後のほうで開き、見えている思い出 2 つの言葉をすべて試しても、一覧を動かさずに
     # 同じ 2 つを 1 時間試し続けた。台帳（DESIGN.md §9「一覧の台帳と目標」）では、まず見えていない項目を見にいって
     # 台帳を埋め、候補の順番の先頭（目標）へまっすぐ向かう
     s, st, run, _ = _session()
@@ -736,7 +736,7 @@ def test_flow_fills_the_ledger_then_goes_to_an_off_screen_option():
 
 
 def test_flow_goal_keeps_one_direction_and_gives_up():
-    # run 2026-11-06_2334・2026-11-07_0849: 縦にも横にも広い思い出の一覧で、まだ試していない思い出が上にも下にも右にもあり、
+    # 縦にも横にも広い思い出の一覧で、まだ試していない思い出が上にも下にも右にもあり、
     # 上下左右へ動かす操作を混ぜて候補に入れた。逆の向きへ動かして打ち消し合い、行ったり来たりした。目標は 1 つだけにし、
     # その向きへだけ動かす。続けて近づかなければ、その目標はあきらめて次の目標にする
     s, st, run, _ = _session()
@@ -781,7 +781,7 @@ def test_flow_goal_keeps_one_direction_and_gives_up():
 
 
 def test_flow_goal_remembers_quiet_look_offscreen():
-    # run 2026-11-13_0959: 押しても反応しなかった思い出と同じ見た目のもの（quiet）は、見えているあいだしか分からない。
+    # 押しても反応しなかった思い出と同じ見た目のもの（quiet）は、見えているあいだしか分からない。
     # 目標が見えて quiet になると、画面の外の quiet でないものに目標が移り、そこへ動かすと前の目標は画面の外へ出て
     # quiet でなくなる。上下の 2 つを目標にし直し続け、100 分スクロールだけを続けた。最後に見えていたときの判定を使う
     s, st, run, _ = _session()
@@ -881,7 +881,7 @@ def test_wrong_answers_are_remembered_across_runs(tmp_path):
 
 
 def test_flow_step_ops_are_not_worn_down_by_repeats():
-    # run 2026-11-06_1418: 同じ質問に答え直すたびに同じボタンを押すので、押した回数で重みを下げると、
+    # 同じ質問に答え直すたびに同じボタンを押すので、押した回数で重みを下げると、
     # 答え直すほどドラッグ・Esc などの寄り道が増えた。流れの手順の操作は回数で下げない
     s, st, run, events = _session()
     _feed(st, "menu", name="AlbumUI", modal=True, buttons=LIST)
@@ -897,7 +897,7 @@ def test_flow_step_ops_are_not_worn_down_by_repeats():
 
 
 def test_spent_choice_goes_back_instead_of_reopening_empty_list():
-    # run 2026-11-06_1646: 言葉のない思い出で、「言葉を選ぶ」と空の言葉の一覧を閉じるのを繰り返した。
+    # 言葉のない思い出で、「言葉を選ぶ」と空の言葉の一覧を閉じるのを繰り返した。
     # 選んだ思い出を試し終えたら（行き止まり）、流れから外れるボタン（要約を閉じる）で思い出の一覧へ戻るのを優先する
     s, st, run, _ = _session()
     profile = ONCE_PROFILE.replace('by = "game" }', 'by = "game" }\navoid = ["EpisodeUI/CloseEpisodeButton"]', 1)
@@ -920,7 +920,7 @@ def test_spent_choice_goes_back_instead_of_reopening_empty_list():
 
 
 def test_reveals_are_forgotten_when_progress_is_replaced():
-    # run 2026-11-06_1646: 思い出を読んだあと起動し直して、はじめから遊んだ（開示が消えた）のに、読んだと覚えていた
+    # 思い出を読んだあと起動し直して、はじめから遊んだ（開示が消えた）のに、読んだと覚えていた
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads(ONCE_PROFILE)["flow"]))
     _to_fragments(s, st, run, 0)
@@ -942,7 +942,7 @@ def test_reveals_are_forgotten_when_progress_is_replaced():
 
 
 def test_answered_option_that_keeps_missing_is_no_longer_favored():
-    # run 2026-11-06_2050: 前に押して読めた思い出のサムネが、起動し直してロードしたあとはロックされていた。押して反応した
+    # 前に押して読めた思い出のサムネが、起動し直してロードしたあとはロックされていた。押して反応した
     # ことがあるので「反応しないボタン」とせず、暗いものの番で流れの選び方として優先し続け、反応しないまま押し続けた
     s, st, run, _ = _session()
     run.flow = FlowTracker(parse_flows(tomllib.loads(ONCE_PROFILE)["flow"]))
@@ -974,7 +974,7 @@ def test_flow_records_its_factor_on_ops():
 
 def test_read_memory_is_remembered_across_flows_and_outside_them():
     # 質問の流れで読んだ思い出（once の手順）は、ほかの流れ（once を書いていない「思い出を読む」）や流れの外でも
-    # 読み直さない（run 2026-11-07_1511: episode_11 を 4 回、7021 を 3 回読んだ）
+    # 読み直さない（episode_11 を 4 回、7021 を 3 回読んだ）
     flows = parse_flows(tomllib.loads("""
 [[flow]]
 name = "質問"
@@ -1067,7 +1067,7 @@ def test_profile_answer_is_tried_first():
 
 
 def test_profile_answer_with_stale_at_is_not_used():
-    # run 2026-11-20_2206: スクリプトを直して行番号がずれ、at が隣の質問の行を指し、別の質問の正解で答え続けた。
+    # スクリプトを直して行番号がずれ、at が隣の質問の行を指し、別の質問の正解で答え続けた。
     # at_text を書いておけば、ゲームが出した at の行の本文と比べ、違えばその正解を使わずに記録する
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     for at_text, used in (("どう　する？", True), ("どう*", True), ("行く？", False)):
@@ -1107,7 +1107,7 @@ def test_profile_answer_with_moved_at_uses_the_line_whose_text_matches():
 
 
 def test_profile_answer_moved_beyond_shift_is_reported():
-    # run 2026-11-27_2241: 演出を足している最中のスクリプトで at が answer_at_shift より大きくずれ、正解の分からない質問として
+    # 演出を足している最中のスクリプトで at が answer_at_shift より大きくずれ、正解の分からない質問として
     # 答えを探し続けた。レポートには「正解なし」としか出ず、ずれが原因だと分からなかった。
     # 補う幅より遠くで本文が at_text に当たれば、正解は使わずに、ずれていることを記録と答えのイベントに残す
     profile = ANSWER_PROFILE.replace('at = "main/s1:1*", pick = ["いいえ"], note = "いいえが正解"',
@@ -1182,7 +1182,7 @@ def test_deliberate_wrong_answer_then_the_right_one():
 
 def test_answer_judged_wrong_is_not_picked_again_even_if_it_looks_right():
     # 正解に沿うはずの答えのあと同じ質問に戻ったら（照らし方を誤った・プロファイルの正解が古い）、このランでは選び直さず、
-    # 「ハーネスの記録」に書く（run 2026-11-10_2135: 外れの言葉を正解とみなして 199 回答えた）
+    # 「ハーネスの記録」に書く（外れの言葉を正解とみなして 199 回答えた）
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     s, st, run = _answer_session({"wrong_answer_prob": 0.0})
     _ask_yes_no(s, st)
@@ -1269,7 +1269,7 @@ def _scene(s, st, name):
 
 def test_next_question_right_after_an_answer_is_another_question():
     # 正解のあと数行（flow_retry_lines 以内）で次の質問が出ても、プロファイルの at で別の質問と分かれば、同じ質問に
-    # 戻ったとはみなさない（run 2026-11-11_1007: 正解のあと 2〜4 行で次の質問が出て、正解を外れと覚えた）
+    # 戻ったとはみなさない（正解のあと 2〜4 行で次の質問が出て、正解を外れと覚えた）
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     s, st, run, _ = _session({"ai_context_lines": 3, "wrong_answer_prob": 0.0})
     run.flow = FlowTracker(parse_flows(tomllib.loads(TWO_QUESTIONS)["flow"]))
@@ -1301,7 +1301,7 @@ def test_next_question_right_after_an_answer_is_another_question():
 
 def test_answer_is_not_judged_after_harness_rewinds_before_the_question():
     # 答えたあと、scene が変わらないまま質問より前の行に戻った（巻き戻し）・流れの外でセーブをロードしたなら、
-    # また同じ質問に着いても外れとしない（run 2026-11-11_1007: 正解を答えて先へ進んでから巻き戻し、正解を外れと覚えた）
+    # また同じ質問に着いても外れとしない（正解を答えて先へ進んでから巻き戻し、正解を外れと覚えた）
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     s, st, run = _answer_session({"wrong_answer_prob": 0.0})
     _line(s, st, "main/s1:8", "まえ")
@@ -1427,7 +1427,7 @@ def test_right_answers_are_remembered_across_runs(tmp_path):
 
 def test_profile_answer_survives_ocr_noise_and_goes_before_filling_the_ledger():
     # 画面から読んだ文字の前後のごみ（「•」など）があっても正解に当て、正解が見えていれば台帳を埋め終えるのを待たずに
-    # そこへ向かう（run 2026-11-07_1909: 「•No.002 …」が "No.002*" に当たらず、正解が見えているのに一覧を見て回った）
+    # そこへ向かう（「•No.002 …」が "No.002*" に当たらず、正解が見えているのに一覧を見て回った）
     from yomawari.fuzz.flow import Answer
 
     s, st, run, _ = _session({"wrong_answer_prob": 0.0})
@@ -1471,7 +1471,7 @@ def _album_question(pick):
 
 def test_known_answer_not_found_yet_looks_through_the_list_before_picking():
     # 正解が分かっている質問で、正解に沿う候補がまだ見つからない: 見えている候補は押さず、一覧を見終えてから選ぶ。
-    # 正解の思い出は、開示される前に読んだ伏せ字のまま台帳に残っていることがある（run 2026-11-20_0932: 一覧を見ている
+    # 正解の思い出は、開示される前に読んだ伏せ字のまま台帳に残っていることがある（一覧を見ている
     # 途中で、見えていた別の思い出を押した。正解の思い出は画面の外にあり、見にいけば読み直せた）
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     low, lf = FUZZ_DEFAULTS["flow_avoid_factor"], FUZZ_DEFAULTS["list_factor"]
@@ -1520,7 +1520,7 @@ def test_known_answer_not_in_the_whole_list_picks_freely():
 
 
 def test_profile_answer_matches_any_spelling_and_any_past_reading():
-    # 番号が読めず題名だけ読めた思い出も、書き方を並べておけば正解に当たる（run 2026-11-08_2022）
+    # 番号が読めず題名だけ読めた思い出も、書き方を並べておけば正解に当たる
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     low = FUZZ_DEFAULTS["flow_avoid_factor"]
     s, st, run = _album_question([["No.002*", "屋上の昼"], "空"])
@@ -1562,7 +1562,7 @@ def test_learned_answer_stands_in_until_the_profile_answer_is_read():
 
 
 def test_answers_of_earlier_questions_are_not_used():
-    # 質問が続く場面で、直近の本文に前の質問の行が残っていても、いちばん新しい行で当たる正解だけを使う（run 2026-11-08_2227）
+    # 質問が続く場面で、直近の本文に前の質問の行が残っていても、いちばん新しい行で当たる正解だけを使う
     def ask(*lines):
         s, st, run, _ = _session({"wrong_answer_prob": 0.0})
         doc = tomllib.loads(ONCE_PROFILE)
@@ -1602,7 +1602,7 @@ steps = [
 
 
 def test_exhausted_question_answers_again_then_gives_up():
-    # run 2026-11-12_0959: 試せる組み合わせ（思い出 1 つ・言葉 1 つ）をすべて試した質問で、言葉を選ぶ → 「この言葉で答える」の
+    # 試せる組み合わせ（思い出 1 つ・言葉 1 つ）をすべて試した質問で、言葉を選ぶ → 「この言葉で答える」の
     # 画面で、選んでいる思い出の枝を試し終えたとして一覧へ戻るボタンを優先し、言葉を選び直す、を 3 時間 15 分くり返した。
     # ほかに道がなければ戻らずに答え直し、選び直しが flow_exhausted_picks 回に届いたら、その質問をあきらめる
     s, st, run, _ = _session({"flow_exhausted_picks": 4})
@@ -1661,7 +1661,7 @@ def test_exhausted_question_answers_again_then_gives_up():
 
 def test_question_time_cap_switches_to_explore():
     """1 つの質問で流れに沿った時間が flow_question_max_sec を超えたら、このランではその質問の流れに沿わず、
-    「画面を見て回る」に変える（run 2026-11-16_2241: 思い出を読むたびに言葉が増え、1 つの質問で 194 分答え続けた）。"""
+    「画面を見て回る」に変える（思い出を読むたびに言葉が増え、1 つの質問で 194 分答え続けた）。"""
     s, st, run, events = _session({"flow_question_max_sec": 60.0})
     run.flow = FlowTracker(parse_flows(tomllib.loads(EXHAUST)["flow"]))
     run.intent = "progress"
@@ -1711,7 +1711,7 @@ steps = [
 
 
 def test_flow_gives_up_when_entering_the_same_step_again_and_again():
-    # run 2026-11-14_2214: 「この言葉で答える」が押しても届かず（画面の外）、言葉を選ぶ → 答える画面 → 戻る、を 1834 回
+    # 「この言葉で答える」が押しても届かず（画面の外）、言葉を選ぶ → 答える画面 → 戻る、を 1834 回
     # くり返した。同じ選び方で同じ手順に入り直し続けたら、その質問をあきらめる
     tracker = FlowTracker(parse_flows(tomllib.loads(STUCK)["flow"]))
     st = GameState()
@@ -1756,7 +1756,7 @@ def test_flow_step_entries_reset_when_moving_on():
 
 def test_load_restores_the_line_of_the_save():
     # 思い出から質問の画面に戻るロードでは本文が出ない。セーブしたときの本文の行に戻し、質問をその行で数えて、
-    # プロファイルの正解と照らし合わせる（run 2026-11-16_2241: 思い出の最後の行を質問の行として数え、正解が使えなかった）
+    # プロファイルの正解と照らし合わせる（思い出の最後の行を質問の行として数え、正解が使えなかった）
     s, st, run, _ = _session({"wrong_answer_prob": 0.0})
     doc = tomllib.loads(ONCE_PROFILE)
     doc["flow"][0]["answers"] = [{"at": "main/chapter2_04:323.0", "pick": ["No.002*", "空"]}]
@@ -1805,7 +1805,7 @@ def _known_answer_question(pick):
 
 def test_picking_off_the_known_answer_goes_back_to_pick_again():
     # 正解の思い出が見えていたのに、ふだんの操作で別の思い出を押した: そのまま答えに進まず、要約を閉じて選び直す
-    # （run 2026-11-19_2230: 正解へ向かう途中で別の思い出を押し、その思い出の言葉で答えた）
+    # （正解へ向かう途中で別の思い出を押し、その思い出の言葉で答えた）
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     s, st, run = _known_answer_question(["No.002*", "空"])
     run.flow.pressed(f"{SLOT}#2", "AlbumSlot (Clone)", True)
@@ -1866,7 +1866,7 @@ def _to_word(word_buttons):
 
 def test_answer_button_missing_means_not_a_question():
     # 言葉の画面に答えるボタンがない（ゲームが思い出を読ませるために一覧を開いた場面）: 言葉ごとに行き止まりと数えず、
-    # この場面では流れに沿うのをやめる（run 2026-11-20_0932: 言葉を 6 つ選んでは戻り、「すべて試しても先に進めなかった」と書いた）
+    # この場面では流れに沿うのをやめる（言葉を 6 つ選んでは戻り、「すべて試しても先に進めなかった」と書いた）
     s, st, run, w = _to_word([RETURN])
     ctx = ("質問に言葉で答える", "main/s6:70")
     assert run.flow.active is None and ctx in run.flow.abandoned
@@ -1885,7 +1885,7 @@ def test_answer_button_missing_means_not_a_question():
 
 def test_deliberate_wrong_answer_may_use_a_combination_known_to_be_wrong():
     # わざと外れを答えるとき、選んだ思い出の言葉がどれも外れと分かっていても、試し終えたとは書かず、戻らずに答える
-    # （run 2026-11-20_0932: 正解が分かっている質問で「すべて試しても先に進めなかった」と書き、言葉を選んでは戻るのを
+    # （正解が分かっている質問で「すべて試しても先に進めなかった」と書き、言葉を選んでは戻るのを
     # 1 分半続けた）
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
     s, st, run, _ = _session({"wrong_answer_prob": 1.0})
@@ -1916,7 +1916,7 @@ def test_deliberate_wrong_answer_may_use_a_combination_known_to_be_wrong():
 
 
 def test_flow_ending_with_reading_completes_when_loaded_back_to_the_story():
-    # run 2026-11-20_1416: 思い出を読み終えると、ゲームがロードで本編の質問の位置（@stop）に戻り、一覧と要約を開き直す。
+    # 思い出を読み終えると、ゲームがロードで本編の質問の位置（@stop）に戻り、一覧と要約を開き直す。
     # Naninovel はスクリプトの再生位置だけを戻してコマンドを実行しないので、パッケージ 0.16.0 までは scene を出さず、
     # 最後の手順（思い出のスクリプトで本文を送る）の条件から外れなかった。流れは前の手順（この思い出を読む）へ戻り、
     # 思い出を読み直し続けた。パッケージ 0.17.0 からは、ロードを終えたときに戻った先のスクリプトを scene で出す
@@ -1957,7 +1957,7 @@ steps = [
 
 
 def test_press_answer_completes_the_question():
-    # run 2026-11-20_1416: 何も選ばずに閉じるのが正解の質問（answers の press）で閉じるボタンを押しても、答えたとしなかった。
+    # 何も選ばずに閉じるのが正解の質問（answers の press）で閉じるボタンを押しても、答えたとしなかった。
     # 流れが続いたまま、すぐあとの別の質問の一覧が開き、前の質問のつもりで閉じるボタンを押し続けた（ゲームは同じ質問に戻る）
     import asyncio
 

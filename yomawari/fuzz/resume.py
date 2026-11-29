@@ -72,7 +72,7 @@ def stamp_key(text: str | None) -> tuple[int, ...] | None:
     d = re.search(r"(20\d\d)\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})", text[:t.start()])
     date = tuple(int(x) for x in d.groups()) if d else (0, 0, 0)
     if not (1 <= date[1] <= 12 and 1 <= date[2] <= 31):
-        # 日付としてありえない（OCR で崩れた。run 2026-11-06_2157: 「2026-14-06」）。読めなかったものとする
+        # 日付としてありえない（OCR で崩れた。「2026-14-06」）。読めなかったものとする
         date = (0, 0, 0)
     return (*date, int(t.group(1)), int(t.group(2)), int(t.group(3) or 0))
 
@@ -101,9 +101,9 @@ def newest_slots(texts: dict[str, str | None], now: float | None = None) -> set[
     """スロットの label → 文字 から、いちばん新しいセーブのスロット。日時が読めないものは除く。
 
     日付が読めないスロットが1つでもあれば、どれも時刻だけで、今（now。既定は time.time()）から何秒前か（ago_sec）で比べる
-    （日付の読めたものが、読めなかったものよりいつも新しくなってしまうため。run 2026-11-06_1418: 「8.2026 1F06 14:51:52」より
+    （日付の読めたものが、読めなかったものよりいつも新しくなってしまうため。「8.2026 1F06 14:51:52」より
     「9. 2026-1-06 12:58:58」を選び、前の章に戻った）。時刻の大小で比べると、日付をまたいだランで前日のセーブを選ぶ
-    （run 2026-11-09_2259: 日付が崩れた前日 23:29 のセーブを、当日 00:49〜01:00 のセーブより新しいとして 3 回ロードした）。"""
+    （日付が崩れた前日 23:29 のセーブを、当日 00:49〜01:00 のセーブより新しいとして 3 回ロードした）。"""
     keys = {label: k for label, text in texts.items() if (k := stamp_key(text)) is not None}
     if not keys:
         return set()

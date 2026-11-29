@@ -143,7 +143,7 @@ def reading_candidates(weights: dict[str, float]) -> list[Op]:
 def submit_ok(state: GameState, guard: Guard, irregular: bool) -> bool:
     """Enter・Space を押してよいか。キーで押されるのはフォーカスがあるボタンなので、そのボタンを通常の操作で押さない
     もの（終了・外部を開く・押さない、など。ガードの区分）なら押さない。イレギュラー操作では、イレギュラー操作でだけ
-    押すボタン（irregular_only）は押してよい（run 2026-11-14_2214: 方向キーで右クリックメニューの終了ボタンに
+    押すボタン（irregular_only）は押してよい（方向キーで右クリックメニューの終了ボタンに
     フォーカスを移し、Enter でゲームを終了した）。フォーカスが分からないときは押してよい。"""
     t = state.selected_target()
     if t is None:

@@ -386,7 +386,7 @@ def _verify_press(feed_command: bool):
 
 
 def test_s01_not_raised_while_script_commands_run():
-    # run 2026-11-09_2259: 最後の本文のあと、背景の切り替えと待ちだけが続く演出の途中で本文送りが効かず、S-01 として再起動した
+    # 最後の本文のあと、背景の切り替えと待ちだけが続く演出の途中で本文送りが効かず、S-01 として再起動した
     engine = Engine(scaled_rules(1.0))
     res = _verify_press(feed_command=True)
     assert not res["responded"] and res["commands_ran"]
@@ -397,7 +397,7 @@ def test_s01_not_raised_while_script_commands_run():
 
 
 def test_s01_rechecks_with_another_op_before_raising():
-    # run 2026-11-12_0959: 応答確認に選んだ操作が、前に反応した画面と同じ名前の画面でも、いまは何も起こさないもの
+    # 応答確認に選んだ操作が、前に反応した画面と同じ名前の画面でも、いまは何も起こさないもの
     # （すでに選ばれているタブ、端までスクロールした一覧のスクロールバー、空きのスロット）で、S-01 の 4 件がすべて誤検知だった。
     # 反応がなければ、前に反応した別の操作でもう一度確かめ、どれにも反応がないときだけ S-01 にする
     from .test_looks import CFG, _Mouse
@@ -439,7 +439,7 @@ def test_s01_rechecks_with_another_op_before_raising():
 
 
 def test_verify_skips_switches():
-    # run 2026-11-14_2214: 押してロードに切り替えたタブ（トグル）を、応答確認でもう一度押した。すでにオンなので何も起きず、
+    # 押してロードに切り替えたタブ（トグル）を、応答確認でもう一度押した。すでにオンなので何も起きず、
     # ほかに前に反応した操作もなかったので S-01 としてゲームを止めた。押すと切り替わるもの（トグル、押すと設定の値だけが
     # 変わるもの）は、前に反応していても応答確認に使わない
     from .test_looks import CFG, _Mouse
@@ -484,7 +484,7 @@ def _verify_session(min_hits=2):
 
 
 def test_verify_uses_only_ops_that_responded_more_than_once():
-    # run 2026-11-25_2142・2026-11-26_2218: そのランで 1 回だけ反応とみなした右クリック・Esc で確かめ、反応がなかったので
+    # そのランで 1 回だけ反応とみなした右クリック・Esc で確かめ、反応がなかったので
     # S-01 にして再起動した。ゲームは止まっていなかった。同じ状態で probe_min_hits 回以上反応した操作だけを使う
     from .test_looks import CFG
 
@@ -506,7 +506,7 @@ def test_verify_uses_only_ops_that_responded_more_than_once():
 
 
 def test_s01_presses_the_same_op_again_when_nothing_else_can_check():
-    # run 2026-11-25_2142: 開いて 1 秒のバックログで、それまで 8 回とも反応した Esc に反応がなく、ほかに確かめる操作が
+    # 開いて 1 秒のバックログで、それまで 8 回とも反応した Esc に反応がなく、ほかに確かめる操作が
     # なかったので、すぐ S-01 にして再起動した。画面が開く演出のあいだは入力を受けないゲームがある。ほかに確かめる操作が
     # なければ、同じ操作をもう一度押す（1 回目で待ったあとなので、演出は終わっている）
     s, st, run, events = _verify_session()
@@ -563,7 +563,7 @@ def CFG_W():
 
 
 def test_settings_change_counts_as_response():
-    # run 2026-11-12_2156: 設定画面の選択肢（言語・ウィンドウサイズ・テキスト速度）は、押しても画面の並びが変わらず、
+    # 設定画面の選択肢（言語・ウィンドウサイズ・テキスト速度）は、押しても画面の並びが変わらず、
     # 設定の値だけが変わる。「一度も反応しなかったボタン」とせず、settings の値が変われば反応ありとする
     from .test_looks import CFG, _Mouse
 
@@ -625,7 +625,7 @@ def _locale_session(locale: str, *menus: dict, run: FuzzRun | None = None):
 
 
 def test_locale_button_is_learned_and_used_to_switch_back(tmp_path):
-    # run 2026-11-12_2156: 設定画面で言語を English にしたまま、プロファイルの正解（日本語の文字）と照らし合わせていた。
+    # 設定画面で言語を English にしたまま、プロファイルの正解（日本語の文字）と照らし合わせていた。
     # 押して言語が切り替わったボタンと、その画面を開いたボタンを覚え、違う言語のあいだはそれを押しにいく
     from yomawari.fuzz.experience import Experience
 
@@ -818,7 +818,7 @@ def test_s02_modal_muted_counts_until_advance_is_checked():
 
 def test_s02_buttonless_modal_is_not_exempted():
     """ボタンのないモーダル（全画面の幕・UI を隠すパネルなど）の上では、本文送りで進まないと確かめても数え続ける
-    （run 2026-11-19_0958: ボタンのないモーダルが閉じず、入力が止められたまま 15 分進まなかったのに検出しなかった）。"""
+    （ボタンのないモーダルが閉じず、入力が止められたまま 15 分進まなかったのに検出しなかった）。"""
     rules = scaled_rules(1.0)
     idle = float(rules["S-02"].param("muted_idle_sec"))
 
@@ -838,7 +838,7 @@ def test_s02_buttonless_modal_is_not_exempted():
 
 def test_s02_check_holds_over_a_buttonless_overlay():
     """ボタンのあるモーダルの上で確かめたあと、ボタンのないパネルが一瞬いちばん上に出ても数え直さない
-    （run 2026-11-18_2153: 設定の画面で選択肢を押すたびに出るパネルで数え直し、設定の画面を操作しているあいだに検出した）。"""
+    （設定の画面で選択肢を押すたびに出るパネルで数え直し、設定の画面を操作しているあいだに検出した）。"""
     rules = scaled_rules(1.0)
     idle = float(rules["S-02"].param("muted_idle_sec"))
     engine = Engine(rules)
@@ -859,7 +859,7 @@ def test_s02_check_holds_over_a_buttonless_overlay():
 
 def test_s02_check_on_a_buttonless_overlay_counts_when_a_buttoned_modal_is_open():
     """確かめた瞬間に、ボタンのあるモーダルの上にボタンのないパネルが出ていても、ボタンのあるモーダルが開いていれば
-    数えない（run 2026-11-17_2240: セーブ・ロードの画面を操作しているとき、確かめた瞬間にパネルがいちばん上に出ていた）。
+    数えない（セーブ・ロードの画面を操作しているとき、確かめた瞬間にパネルがいちばん上に出ていた）。
     ボタンのないモーダルしか開いていなければ検出する。"""
     rules = scaled_rules(1.0)
     idle = float(rules["S-02"].param("muted_idle_sec"))
@@ -886,7 +886,7 @@ def test_s02_check_on_a_buttonless_overlay_counts_when_a_buttoned_modal_is_open(
 
 def test_s02_buttoned_modal_opened_after_the_check_holds_counting():
     """ボタンのないモーダル（全画面の幕）の上で確かめたあとに、ボタンのあるモーダルが開いたら、開いているあいだは数えない
-    （run 2026-11-17_1204: 幕の上で確かめた直後に一覧の画面が開き、そこを操作しているあいだに検出した）。
+    （幕の上で確かめた直後に一覧の画面が開き、そこを操作しているあいだに検出した）。
     ボタンのあるモーダルが閉じて、ボタンのないモーダルだけが残ったら、閉じたときから数える。"""
     rules = scaled_rules(1.0)
     idle = float(rules["S-02"].param("muted_idle_sec"))
@@ -1035,7 +1035,7 @@ def test_harness_random_mode_clicks_mock_game(tmp_path, mock_app, fake_platform)
 
 
 def test_harness_stops_run_when_fuzz_loop_raises(tmp_path, mock_app, fake_platform, monkeypatch):
-    # run 2026-11-27: 操作のループが例外で終わり、ハーネスは何も押さないまま S-02・Y-01 で再起動を繰り返した。
+    # 操作のループが例外で終わり、ハーネスは何も押さないまま S-02・Y-01 で再起動を繰り返した。
     # 例外を記録して、再起動せずにランを止める
     from yomawari.config import RUN_DEFAULTS, SENSOR_DEFAULTS, BuildConfig
     from yomawari.fuzz.loop import FuzzSession
@@ -1284,7 +1284,7 @@ def test_fully_covered_modal_is_not_top():
 def test_newer_screen_over_partly_covered_modal_is_front():
     # 思い出から戻るロードのあと、ゲームが一覧をモーダル・その上の要約をモーダルでないと伝えた（モーダルの印の付け忘れ）。
     # 一覧のボタンの一部が覆われていて、あとから出た要約のボタンは覆われていないので、要約を手前とする
-    # （run 2026-11-07_1809: 要約が上に出ているのに、一覧を動かす操作を 30 秒以上続けた）
+    # （要約が上に出ているのに、一覧を動かす操作を 30 秒以上続けた）
     st = GameState()
     feed = lambda kind, **d: st.feed(Event("game", kind, d, 0))
     feed("menu", name="AlbumUI", modal=True, buttons=[
@@ -1338,7 +1338,7 @@ def test_verify_does_not_use_move_ops():
 
 
 def test_button_that_progressed_before_is_not_quiet_after_one_miss():
-    # run 2026-11-06_1830: 起動直後に「はじめから」を1回押して反応せず（画面が切り替わる途中など）、押しても反応しない
+    # 起動直後に「はじめから」を1回押して反応せず（画面が切り替わる途中など）、押しても反応しない
     # ボタンとして後回しにし、設定やロード画面の開け閉めを 4 分続けた。前のランまでに押して先へ進んだボタンは後回しにしない
     from .test_flow import _session as flow_session
     s, st, run, _ = flow_session()
@@ -1346,14 +1346,14 @@ def test_button_that_progressed_before_is_not_quiet_after_one_miss():
     run.experience.ops.setdefault("menus:TitleUI", {})["click TitleUI/NewGameButton"] = {"tries": 42, "progress": 28, "rewind": 0}
     quiet = s._quiet()
     assert "TitleUI/NewGameButton" not in quiet and "TitleUI/SettingsButton" in quiet
-    # 続けて何度も反応しなければ、ほかのボタンと同じに後回しにする（run 2026-11-06_2050）
+    # 続けて何度も反応しなければ、ほかのボタンと同じに後回しにする
     run.miss_streak["TitleUI/NewGameButton"] = FUZZ_DEFAULTS["answered_miss_limit"]
     assert "TitleUI/NewGameButton" in s._quiet()
 
 
 def test_op_events_say_where_the_op_came_from():
     # 行ったり来たりしたときに、どの仕組みがその操作を出し、どの層が重みを変え、どの候補と競り合っていたかを
-    # events.jsonl からあとで突き止められるようにする（run 2026-11-07_0849 では、drag left / drag right を交互に
+    # events.jsonl からあとで突き止められるようにする（drag left / drag right を交互に
     # 約 110 回出した仕組みを特定できなかった）
     from yomawari.fuzz.ops import Op
     op = Op("click", weight=2.0).scaled("flow", 20.0).scaled("intent", 1.0).scaled("looks", 0.5)
@@ -1429,7 +1429,7 @@ def test_window_fit_is_recorded_as_event_and_note():
 
 
 def test_enter_is_not_sent_while_focus_is_on_guarded_button():
-    # run 2026-11-14_2214: 方向キーで右クリックメニューの終了ボタンにフォーカスを移し、Enter でゲームを終了した（C-01）。
+    # 方向キーで右クリックメニューの終了ボタンにフォーカスを移し、Enter でゲームを終了した（C-01）。
     # Enter・Space はフォーカスがあるボタン（selected）を押すので、区分のあるボタンにフォーカスがあるあいだは送らない
     st = GameState()
     st.feed(Event("game", "menu", {"name": "Menu", "modal": True, "buttons": [
@@ -1476,7 +1476,7 @@ def test_selected_line_from_player_log():
 
 
 def test_pressing_already_selected_value_or_profile_silent_is_expected():
-    # run 2026-11-14_2214: 選ばれている言語・文字の速さの選択肢を押して反応せず、S-05 にした。押すと設定の値だけが
+    # 選ばれている言語・文字の速さの選択肢を押して反応せず、S-05 にした。押すと設定の値だけが
     # 変わるボタンは、その値がもう選ばれているときに押して反応しないのが正しい（作用しないことを確かめた押下）。
     # プロファイルの silent（押しても反応しないのが仕様のボタン）も同じに扱う。どちらも押すのはやめない
     from .test_looks import CFG, _Mouse
@@ -1557,7 +1557,7 @@ def _line(st, n):
 
 
 def test_reread_lines_are_skipped_with_the_hold_key_until_an_unread_line():
-    # run 2026-11-26_2218: ロードのたびに、読んだことのある本文を 1 行ずつ送り直し、124 分のあいだ 3888 行を読み直した。
+    # ロードのたびに、読んだことのある本文を 1 行ずつ送り直し、124 分のあいだ 3888 行を読み直した。
     # 人と同じく、このランで前に読んだ行はゲームのスキップ（押しているあいだスキップするキー）で送り、未読の行で離す
     s, st, run, events = _skip_session()
     for n in range(3):
@@ -1612,7 +1612,7 @@ def test_skip_key_is_released_when_reading_stops():
 
 
 def test_skip_is_not_repeated_on_a_line_where_it_did_not_move():
-    # run 2026-11-27_1400: 読んだ範囲の最後の行（次の行は未読）でスキップを押しても、ゲームはスキップを止めるので何も進まない。
+    # 読んだ範囲の最後の行（次の行は未読）でスキップを押しても、ゲームはスキップを止めるので何も進まない。
     # ハーネスは本文送りを選ぶたびにスキップを選び、14 分のあいだに 198 回、3 秒ずつ待った。次の行が届くまで本文送りで押す
     s, st, run, events = _skip_session()
     _line(st, 0)

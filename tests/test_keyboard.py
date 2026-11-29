@@ -285,7 +285,7 @@ def test_arrow_keys_on_the_way_to_a_button_are_remembered():
 
 
 def test_input_is_not_sent_when_choices_appear_after_deciding():
-    # run 2026-11-21_1512: 本文のない待ちのあいだに本文送りを決め、Enter を送るまでに選択肢が出て、フォーカスの当たった
+    # 本文のない待ちのあいだに本文送りを決め、Enter を送るまでに選択肢が出て、フォーカスの当たった
     # 1 つめ（バッドエンドへ進む方）を選び続けた。押せるものが決めたときと変わっていれば送らず、選び直す
     from yomawari.fuzz.loop import FuzzSession
 

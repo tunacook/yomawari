@@ -237,7 +237,7 @@ class PerfMonitor:
         self.recent_cmds: deque[tuple[float, str]] = deque()
         self.pending: list[Cmd] = []  # R-08
         # R-08 で出す候補。同じときに実行した複数のコマンドが、同じ悪化（1 回のメモリの増加など）で一緒に候補になるので、
-        # 重なるコマンドをすべて判定し終えてから、1 件にまとめて出す（run 2026-11-07_1343: 1 回の読み込みで 26 件出た）
+        # 重なるコマンドをすべて判定し終えてから、1 件にまとめて出す（1 回の読み込みで 26 件出た）
         self.r08_cands: list[tuple[Cmd, str, float, Sample, str]] = []
         self.judged: deque[Cmd] = deque()  # 判定し終えた直近のコマンド（まとめた件に、同じときのコマンドを含めるため）
         # 指標 → R-08 で出した悪化のときに実行していたコマンドの行。同じ場所をまた通って同じ悪化が出ても、別の件にしない
@@ -547,7 +547,7 @@ class PerfMonitor:
                and k not in waiting]
         if not hit:
             return []
-        # 1 回の重いフレームは 1 件にする（行と、そのころのコマンドで別々に出さない。run 2026-11-07_1343）。
+        # 1 回の重いフレームは 1 件にする（行と、そのころのコマンドで別々に出さない）。
         # 一緒に数えたほかの場所も出したことにして、次の重いフレームで別の件として出し直さない
         key, rest = hit[0], [k for k in keys if k != hit[0]]
         detail = (f"{key}に、{limit:.0f}ms 以上のフレームが {self.hitches[key]} 回出ました（今回 {ms:.0f}ms、{s.where}"
@@ -642,7 +642,7 @@ class PerfMonitor:
         c, k, v, now, wall = max(group, key=lambda x: x[2])
         n = self.cmd_bad[(c.key, k)]
         total = len(self.cmd_stats[c.key][k])
-        # 条件に当たった回の値（全部の回の平均では、当たらなかった回に薄められる。run 2026-11-07_1511 で「+6 ポイント」と出た）
+        # 条件に当たった回の値（全部の回の平均では、当たらなかった回に薄められる。「+6 ポイント」と出たことがある）
         vals = self.cmd_bad_vals[(c.key, k)]
         what = {"fps": f"FPS が平均 {statistics.mean(vals) * 100:.0f}% 落ちた",
                 "cpu": f"ゲームの CPU 使用率が平均 +{statistics.mean(vals):.0f} ポイント上がった",
@@ -669,7 +669,7 @@ class PerfMonitor:
             return
         if not all(self._ok(x) for x in [*c.before, *after]):
             # scene の切り替え・ロードの負荷と重なると、そのコマンドの負荷と見分けられない
-            # （run 2026-11-09_1003 / 1358: R-08 の 7 件のうち 6 件が、切り替えとロードの前後だった）
+            # （R-08 の 7 件のうち 6 件が、切り替えとロードの前後だった）
             return
         effects: dict[str, float] = {}
         fb, fa = _median(x.val("fps") for x in c.before), _median(x.val("fps") for x in after)
@@ -896,7 +896,7 @@ class PerfMonitor:
 
     def comparable_history(self) -> list[dict[str, Any]]:
         """前回までのランのうち、このランと同じ画面（大きさと画面モード）のもの。新しい順に history_runs 個。
-        画面が違うと描く画素の数が違い、FPS・GPU 使用率をそのまま比べられないため（run 2026-11-19_1617: 内蔵の
+        画面が違うと描く画素の数が違い、FPS・GPU 使用率をそのまま比べられないため（内蔵の
         画面いっぱいのフルスクリーンで回し、1280x720 のウィンドウで回した前回までと比べて出した）。"""
         mine = self.main_screen()
         if mine is None:
