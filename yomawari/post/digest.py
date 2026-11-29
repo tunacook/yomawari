@@ -36,7 +36,6 @@ SUSPECT_NOTE_WORDS = ("不具合の可能性", "進めない可能性")
 NOTHING_TO_DO = "問題は見つからなかった。やることはない"
 NOTHING_FOUND = ("検出・進めなかった区間・ハーネスが不具合の可能性を書いた記録・一度も反応しなかったボタンの、"
                  "どれもなかった")
-SHOWN_ISSUES = 5  # 項目の「検出」に並べる数（同じ項目の検出がもっとあれば、数だけ書く）
 FIRST_STEPS = 3  # まとめの「まずやること」に並べる項目の数
 NO_ACTION = ("ゲーム側は対応不要", "個別の対応は不要")
 
@@ -51,7 +50,8 @@ class Item:
     basis: str = ""  # who の根拠（未確定なら空）
     what: str = ""  # 起きたこと（1 行）
     count: int = 0
-    place: str = "-"
+    place: str = "-"  # 表に載せる場所（いくつもあれば最初の 1 つと数）
+    places: list[str] = field(default_factory=list)  # 項目の節に載せる場所（省かずに全部）
     numbers: list[str] = field(default_factory=list)
     issues: list[Issue] = field(default_factory=list)
     timeline: list[str] = field(default_factory=list)
@@ -302,7 +302,7 @@ def _issue_items(issues: list[Issue], log: Log | None, cfg: dict[str, Any]) -> l
         places = list(dict.fromkeys(p for p in (place_of(i) for i in members) if p != "-")) or ["-"]
         item = Item(title=f"[{first.rule_id}] {first.title}", severity=severity, what=_short(first.detail, 200),
                     count=len(members), place=places[0] + (f" ほか {len(places) - 1} か所" if len(places) > 1 else ""),
-                    issues=members, key=key)
+                    places=places, issues=members, key=key)
         if key[0] == "button":
             rules = "・".join(sorted({i.rule_id for i in members}))
             item.title = f"[{rules}] `{key[1]}` を押しても反応しない"
@@ -369,8 +369,7 @@ def _answers(log: Log, lo: int, hi: int) -> list[str]:
     out = []
     if answers:
         picked = Counter(" → ".join(str(p) for p in a.get("picked") or []) for a in answers)
-        out.append(f"答えた: {len(answers)} 回（" + "、".join(f"{p} ×{n}" for p, n in picked.most_common(5))
-                   + ("、ほか" if len(picked) > 5 else "") + "）")
+        out.append(f"答えた: {len(answers)} 回（" + "、".join(f"{p} ×{n}" for p, n in picked.most_common()) + "）")
         known = list(dict.fromkeys(k for a in answers for k in a.get("known") or []))
         if known:
             follows = sum(1 for a in answers if a.get("follows"))
@@ -402,7 +401,7 @@ def _stall_numbers(st: Stall, log: Log | None) -> list[str]:
         steps = Counter(f"「{e['data'].get('flow')}」手順 {e['data'].get('step')}（{e['data'].get('note')}）"
                         for e in log.events[lo:hi] if e.get("kind") == "flow" and (e.get("data") or {}).get("flow"))
         if steps:
-            out.append("流れの手順に入った回数: " + "、".join(f"{s} {c} 回" for s, c in steps.most_common(3)))
+            out.append("流れの手順に入った回数: " + "、".join(f"{s} {c} 回" for s, c in steps.most_common()))
         out += _answers(log, lo, hi)
     if st.issues:
         out.append("このあいだの検出: " + "、".join(f"{r} {c} 件" for r, c in st.issues.most_common()))
@@ -555,14 +554,16 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
                 f"- 重さ: {SEVERITY_LABEL.get(it.severity, it.severity)}",
                 f"- 誰が直す: {it.who}" + (f"。根拠: {it.basis}" if it.basis else ""),
                 f"- 起きたこと: {it.what}"]
-        if it.place != "-":
+        if len(it.places) > 1:
+            out.append(f"- 場所（{len(it.places)} か所）: " + "、".join(it.places))
+        elif it.place != "-":
             out.append(f"- 場所: {it.place}")
         if it.numbers:
             out.append("- 数字:")
             out += [f"  - {x}" for x in it.numbers]
         if it.issues:
             out.append("- 検出:")
-            for i in it.issues[:SHOWN_ISSUES]:
+            for i in it.issues:  # 省かずに全部並べる（省くと、どの検出が起きたかを読む人が確かめられない）
                 line = f"  - {i.wall[11:19]}（起動 #{i.launch}）{place_of(i)}: {_short(i.detail, 100)}"
                 err = error_before(i)
                 if err is not None:
@@ -570,8 +571,6 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
                 if i.evidence.get("recent"):
                     line += "。直前の操作: " + " → ".join(f"`{r}`" for r in i.evidence["recent"][-5:])
                 out.append(line)
-            if len(it.issues) > SHOWN_ISSUES:
-                out.append(f"  - ほか {len(it.issues) - SHOWN_ISSUES} 件")
             first = it.issues[0]
             st = _state_of(first)
             if st:

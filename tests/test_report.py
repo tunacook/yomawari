@@ -1,6 +1,7 @@
 """レポートの「まとめ」「やること」と項目ごとの節（post/report.py、post/digest.py）。"""
 
 import json
+import re
 from dataclasses import replace
 
 from yomawari.events import Issue
@@ -80,6 +81,9 @@ def test_buttons_of_the_same_row_and_warnings_of_the_same_kind_become_one_item(t
     assert "[S-01・S-05] `ListUI/Page` を押しても反応しない" in rows[0] and "| Critical |" in rows[0] and "| 4 |" in rows[0]
     assert "Failed A" in rows[1] and "`s:1` ほか 1 か所" in rows[1] and "| 3 |" in rows[1]
     assert "Failed B" in rows[2]
+    # 項目の節には、検出と場所を省かずに全部並べる（表は最初の場所と数だけ）
+    sec = _section(text, 2)
+    assert "- 場所（2 か所）: `s:1`、`s:2`" in sec and len(re.findall(r"\n  - 00:00:\d\d（起動 #0）", sec)) == 3
     assert family("click SaveUI/Slot (Clone)#3") == "SaveUI/Slot (Clone)" and family("advance") is None
 
 
@@ -164,6 +168,24 @@ def test_long_stall_is_an_item_with_answers_and_short_ones_are_merged(tmp_path):
     assert "- いちばん長く進めなかった区間: 33 分（ランの 56%）、`s:5` から" in text
     # 操作しないモードでは、進まないのが正常
     assert "分進めなかった" not in _table(render(_summary(mode="aging", report_cfg={"stall_report_sec": 300}), [], tmp_path))
+
+
+def test_item_lists_every_issue_and_answer(tmp_path):
+    # 検出の一覧と、区間の「答えた」「流れの手順」は、省かずに全部並べる（「ほか n 件」にしない）
+    issues = [_issue("L-06", "minor", f"Warning: Failed A{n}", n, key="L-06:s:1|Failed A", kind="Failed A", where="s:1")
+              for n in range(8)]
+    q = {"flow": "質問", "question": "s:5"}
+    events = [_ev(0, "launch"), _ev(1, "line", "game", line_id="s:5", text="どれ？")]
+    for n in range(7):
+        events += [_ev(100.0 + n * 100, "flow", flow="質問", step=n, note=f"手順{n}"),
+                   _ev(101.0 + n * 100, "answer", **q, picked=[f"カード #{n}"], known=[], follows=None,
+                       deliberate=False, locale_off=False)]
+    events += [_ev(2000, "line", "game", line_id="s:6", text="次"), _ev(2800, "heartbeat")]
+    _write(tmp_path, events)
+    text = render(_summary(report_cfg={"stall_report_sec": 300, "report_stall_item_sec": 1000}), issues, tmp_path)
+    assert not re.search(r"ほか \d|、ほか）", text)
+    assert text.count("Warning: Failed A") >= 8 and "Failed A7" in text
+    assert "カード #6 ×1" in text and "「質問」手順 6（手順6） 1 回" in text
 
 
 def test_stall_answers_say_the_profile_at_was_too_far(tmp_path):

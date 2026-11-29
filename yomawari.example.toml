@@ -195,7 +195,6 @@ report_stall_item_sec = 900      # 進めなかった区間のうち、この秒
 report_detour_reread_share = 0.8 # 進めなかった区間で、読んだ本文のうち読み直しがこの割合以上で、
 report_detour_min_loads = 3      # ロードがこの回数以上なら、ハーネスの遠回りとする（ゲーム側の対応は不要と書く）
 report_text_change_ratio = 0.5   # 反応しないと検出したボタンで、押したあと同じ画面のボタンのこの割合以上の文字が変われば誤検知の見込みとする
-report_coverage_rows = 30       # レポートの「カバレッジ」: 画面・状態の表に載せる行数の上限（scene の表は全部載せる。残りは「ほか n 個」）
 
 [fuzz.weights]                # 通常の操作の重み
 advance = 20
