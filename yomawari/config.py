@@ -45,6 +45,16 @@ SENSOR_DEFAULTS: dict[str, Any] = {
     "frame_width": 96,  # 小さく撮る絵の大きさ（ピクセル）
     "frame_height": 54,
     "frame_uniform_tol": 0.04,  # 単色とみなす色の幅（0〜1。frame の uniform）
+    # 本文の行の絵を、ランをまたいで覚えて比べる（V-06。sensors/looks.py）。runs/_experience/<ゲーム>.looks/ に覚える
+    "looks_width": 48,  # 覚える灰色の絵の大きさ（ピクセル）
+    "looks_height": 27,
+    "looks_keep": 5,  # 1 行で覚える絵の数（新しい順）。基準はその中央値
+    "looks_min_samples": 3,  # 覚えた絵がこの数より少ない行は比べない
+    "looks_settle_sec": 1.5,  # 行が出てからこの秒数たち、
+    "looks_settle_diff": 0.01,  # 前の frame との差（diff）がこれ以下なら、画面が落ち着いたとみなして撮る
+    "looks_compares_per_visit": 3,  # 1 回その行にいるあいだに比べる回数の上限（違いが続くかを見る）
+    "looks_max_shift": 3,  # 絵全体のずれを探す幅（覚える絵のピクセル）
+    "looks_band_px": 2,  # 端の帯を見る幅（覚える絵のピクセル）
 }
 
 # [fuzz] の既定値（DESIGN.md §9）。yomawari.example.toml と揃える

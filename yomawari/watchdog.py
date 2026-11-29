@@ -56,6 +56,7 @@ from .state import GameState
 from .sensors.crash import watch_crash_dir
 from .sensors.logtail import InvalidRecord, Record, UnityEntry, YomawariRecord, tail_file
 from .sensors.frames import watch_frames
+from .sensors.looks import LineLooks, LookStore
 from .sensors.process import watch_process
 from .sensors.screen import Shot
 from .supervisor import child_state_path
@@ -163,6 +164,7 @@ class Harness:
         self._fuzz_task: asyncio.Task[None] | None = None
         self._crash_seen: set[Path] = set()
         self._save_watch: SaveFileWatch | None = None  # F-01: セーブしたらファイルが更新されたかを見る
+        self._looks: LineLooks | None = None  # V-06: 本文の行の絵を覚えて比べる
         self._save_target: SaveTarget | None = None  # 退避したセーブの場所と PlayerPrefs のドメイン
         # ゲームが boot で教えたセーブの場所が、退避した場所と違った。セッションを終え、退避し直してから起動し直す
         self._save_moved: Path | None = None
@@ -197,6 +199,8 @@ class Harness:
             self._session_fuzz.on_event(ev)
         if self._save_watch is not None:
             self._save_watch.on_event(ev)
+        if self._looks is not None:
+            self._looks.on_event(ev)
         if ev.kind == "resolution" and ev.source == "game" and self._screen is not None:
             self._check_screen(ev)
         if ev.kind == "boot" and ev.source == "game":
@@ -283,6 +287,11 @@ class Harness:
             rule = self.rules.get(i.rule_id)
             if i.action == "restart" or (rule is not None and rule.params.get("snapshot")):
                 self._take_snapshot(i)
+            if i.rule_id == "V-06" and self._looks is not None and self._run_dir is not None:
+                # 基準の絵と今回の絵を並べて残す（レポートに貼る）
+                name = f"looks/{i.wall[11:19].replace(':', '')}_{i.launch}.png"
+                if self._looks.save_pair(str(i.evidence.get("line_id")), self._run_dir / name):
+                    i.evidence["looks_png"] = name
             if self._fuzz is not None and self._fuzz.burst is not None:
                 # 区間（ガチャプレイ・ボタンの網羅）の間に見つけたもの
                 spot = self._fuzz.burst[0]
@@ -478,7 +487,8 @@ class Harness:
                     return None if rect is None else thumb(rect, fw, fh)
                 tasks.append(asyncio.create_task(
                     watch_frames(capture, self._publish, launch, stop, float(s["frame_sample_sec"]),
-                                 float(s["frame_uniform_tol"]))))
+                                 float(s["frame_uniform_tol"]),
+                                 on_shot=self._looks.on_frame if self._looks is not None else None)))
             self._fuzz_task.add_done_callback(lambda task: self._on_fuzz_done(task, launch))
             tasks.append(self._fuzz_task)
         reason = "deadline"
@@ -607,6 +617,12 @@ class Harness:
                                   fixed=SCREEN_KEYS if opts.screen else frozenset()),
             )
             self._fuzz.input_style = InputStyle.from_cfg(self.fuzz_cfg)
+            if "V-06" in self.rules and self.roles.path is not None:
+                # 本文の行の絵は、ボタンの役割と同じ名前の runs/_experience/<ゲーム>.looks/ に覚える
+                s = self.sensor_cfg
+                store = LookStore(self.roles.path.with_suffix(".looks"), int(s["looks_width"]), int(s["looks_height"]),
+                                  int(s["looks_keep"]))
+                self._looks = LineLooks(store, self._publish, s)
             if "A-03" in self.rules:
                 a03 = self.rules["A-03"]
                 window = float(a03.param("window_sec"))

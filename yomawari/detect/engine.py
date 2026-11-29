@@ -1659,6 +1659,58 @@ class UniformScreenDetector(Detector):
         )]
 
 
+class LookChangedDetector(Detector):
+    """V-06: 同じ本文の行で、覚えた絵（基準）と違う絵が、その行にいるあいだ続いた（候補）。"""
+
+    def __init__(self, rule: Rule) -> None:
+        super().__init__(rule)
+        self.shift_px = int(rule.param("shift_px"))
+        self.gain = float(rule.param("shift_gain"))
+        self.min_mad = float(rule.param("min_mad"))
+        self.diff_mad = float(rule.param("diff_mad"))
+        self.consecutive = int(rule.param("consecutive"))
+        self.ignore = [str(p) for p in rule.param("ignore_lines")]
+        self.run: tuple[Any, int, int] | None = None  # (行, 回, 続いた数)
+        self.fired: set[tuple[int, str]] = set()
+
+    def _kinds(self, d: dict[str, Any]) -> list[str]:
+        out = []
+        mad, shift = float(d.get("mad") or 0), d.get("shift") or [0, 0]
+        if (max(abs(int(shift[0])), abs(int(shift[1]))) >= self.shift_px and mad >= self.min_mad
+                and float(d.get("mad_shift") or 0) <= mad * self.gain):
+            out.append(f"絵全体が横 {shift[0]:+d}・縦 {shift[1]:+d} ずれている")
+        elif mad >= self.diff_mad:
+            out.append(f"違う絵が出ている（差 {mad:.0%}）")
+        if d.get("bands"):
+            names = {"top": "上", "bottom": "下", "left": "左", "right": "右"}
+            out.append("端に何もない帯がある（" + "・".join(names.get(b, b) for b in d["bands"]) + "）")
+        return out
+
+    def on_event(self, ev: Event) -> list[Issue]:
+        if ev.kind != "look_compare":
+            return []
+        d = ev.data
+        line, scene = str(d.get("line_id")), d.get("scene")
+        if any(fnmatchcase(x, p) for p in self.ignore for x in (line, scene) if x):
+            return []
+        kinds = self._kinds(d)
+        if not kinds:
+            self.run = None
+            return []
+        visit = int(d.get("visit") or 0)
+        n = self.run[2] + 1 if self.run is not None and self.run[:2] == (line, visit) else 1
+        self.run = (line, visit, n)
+        if n < self.consecutive or (ev.launch, line) in self.fired:
+            return []
+        self.fired.add((ev.launch, line))
+        return [self.issue(
+            f"`{line}` で、覚えた絵（基準）と比べて{'。'.join(kinds)}（{n} 回続いた）",
+            key=line, launch=ev.launch, t=ev.t, wall=ev.wall,
+            line_id=line, scene=scene, mad=d.get("mad"), shift=d.get("shift"), mad_shift=d.get("mad_shift"),
+            bands=d.get("bands"),
+        )]
+
+
 DETECTORS: dict[str, Callable[[Rule], Detector]] = {
     "C-01": ProcessExitDetector,
     "C-02": CrashDumpDetector,
@@ -1670,6 +1722,7 @@ DETECTORS: dict[str, Callable[[Rule], Detector]] = {
     "L-05": SeqGapDetector,
     "V-01": UniformScreenDetector,
     "V-05": OffscreenDetector,
+    "V-06": LookChangedDetector,
     "S-01": ResponseCheckDetector,
     "S-02": AdvanceStallDetector,
     "S-03": TransitionStuckDetector,
