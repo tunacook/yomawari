@@ -1579,12 +1579,13 @@ class LocaleTextDetector(Detector):
 
 
 class UniformScreenDetector(Detector):
-    """V-01: 画面が黒・単色のまま min_sec 以上続いた（ハーネスが小さく撮った frame の uniform で見る）。"""
+    """V-01: 画面が黒・単色で、文字も何も描かれないまま min_sec 以上続いた（ハーネスが撮った frame の uniform と ink で見る）。"""
 
     def __init__(self, rule: Rule) -> None:
         super().__init__(rule)
         self.min_sec = float(rule.param("min_sec"))
         self.share = float(rule.param("uniform_share"))
+        self.ink = float(rule.param("ink_share"))
         self.ignore = [str(p) for p in rule.param("ignore_lines")]
         self.reset_launch()
 
@@ -1636,9 +1637,10 @@ class UniformScreenDetector(Detector):
             return []
         if ev.kind != "frame":
             return []
-        uniform = d.get("uniform")
-        if (uniform is None or uniform < self.share or not self.shown or self.transitions or self.loading or self.away
-                or self._ignored()):
+        uniform, ink = d.get("uniform"), d.get("ink")
+        # 単色でも、文字などが描かれていれば数えない（黒い背景に本文だけ、など）。ink がなければ確かめられないので数えない
+        if (uniform is None or uniform < self.share or ink is None or ink >= self.ink or not self.shown
+                or self.transitions or self.loading or self.away or self._ignored()):
             self.since = None
             return []
         if self.since is None:
@@ -1653,9 +1655,9 @@ class UniformScreenDetector(Detector):
         sec = ev.t - self.since[0]
         where = f"`{self.line}`" if self.line else (f"scene `{self.scene}`" if self.scene else "場所の分からないところ")
         return [self.issue(
-            f"{where}で、画面が{what}のまま {sec:.0f} 秒続きました（画面の {uniform:.0%} が同じ色）",
+            f"{where}で、画面が{what}のまま、文字も何も描かれずに {sec:.0f} 秒続きました（画面の {uniform:.0%} が同じ色）",
             key=place, launch=ev.launch, t=self.since[0], wall=self.since[1],
-            line_id=self.line, scene=self.scene, color=color, uniform=uniform, sec=round(sec, 1),
+            line_id=self.line, scene=self.scene, color=color, uniform=uniform, ink=ink, sec=round(sec, 1),
         )]
 
 

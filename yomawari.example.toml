@@ -59,6 +59,10 @@ frame_sample_sec = 1.0       # 画面を小さく撮って frame イベントに
 frame_width = 96             # 小さく撮る絵の大きさ（ピクセル）
 frame_height = 54
 frame_uniform_tol = 0.04     # 単色とみなす色の幅（0〜1）
+frame_ink_from = 0.95        # 単色に見えた（uniform がこれ以上）ときだけ、大きめに撮り直して文字などの点を数える（V-01）
+frame_ink_width = 192        # 撮り直す絵の大きさ（ピクセル。なめらかに縮める）
+frame_ink_height = 108
+frame_ink_delta = 0.1        # 背景と明るさがこれ以上違う点を、文字などの点とみなす（0〜1）
 # 本文の行の絵を、ランをまたいで覚えて比べる（V-06）。runs/_experience/<ゲーム>.looks/ に覚える
 looks_width = 48             # 覚える灰色の絵の大きさ（ピクセル）
 looks_height = 27

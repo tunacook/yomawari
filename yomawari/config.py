@@ -45,6 +45,11 @@ SENSOR_DEFAULTS: dict[str, Any] = {
     "frame_width": 96,  # 小さく撮る絵の大きさ（ピクセル）
     "frame_height": 54,
     "frame_uniform_tol": 0.04,  # 単色とみなす色の幅（0〜1。frame の uniform）
+    # 単色に見えた（uniform が frame_ink_from 以上）ときだけ、この大きさでなめらかに撮り直し、文字などの点を数える（frame の ink）
+    "frame_ink_from": 0.95,
+    "frame_ink_width": 192,
+    "frame_ink_height": 108,
+    "frame_ink_delta": 0.1,  # 背景と明るさがこれ以上違う点を、文字などの点とみなす（0〜1）
     # 本文の行の絵を、ランをまたいで覚えて比べる（V-06。sensors/looks.py）。runs/_experience/<ゲーム>.looks/ に覚える
     "looks_width": 48,  # 覚える灰色の絵の大きさ（ピクセル）
     "looks_height": 27,
