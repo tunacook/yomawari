@@ -6,7 +6,7 @@ from dataclasses import replace
 
 from yomawari.events import Issue
 from yomawari.post.digest import WHO_GAME, WHO_HARNESS, WHO_HARNESS_STOPPED, WHO_UNKNOWN, family
-from yomawari.post.report import RunSummary, render
+from yomawari.post.report import RunSummary, render, write_report
 
 
 def _summary(**kw):
@@ -133,11 +133,23 @@ def test_timeline_around_the_first_detection(tmp_path):
         "00:00:05 コマンド @goto b（`a:2`）",
         "00:00:06 ロード Save1",
     ]
-    # 長い経過は始めと終わりを残して省く
+    # 長い経過は、節には始めと終わりだけを載せ、全部を別のファイル（timeline/<番号>.md）にしてリンクする。
+    # 省いたところも、人がレポートからたどって読めるように
     _write(tmp_path, [_ev(n, "line", "game", line_id=f"a:{n}", text="x") for n in range(30)])
-    sec = _section(render(_summary(report_cfg={"report_timeline_lines": 6}), [_issue("S-02", "critical", "x", 29)],
-                          tmp_path), 1)
-    assert "…（24 行省略）…" in sec and "`a:28`" in sec and "`a:29`" in sec
+    summary, issues = _summary(report_cfg={"report_timeline_lines": 6}), [_issue("S-02", "critical", "x", 29)]
+    write_report(summary, issues, tmp_path)
+    sec = _section((tmp_path / "report.md").read_text(encoding="utf-8"), 1)
+    assert "…（24 行は、下の「経過の全部」に）…" in sec and "`a:28`" in sec and "`a:29`" in sec
+    assert "- 経過の全部（30 行）: [timeline/1.md](timeline/1.md)" in sec
+    full = (tmp_path / "timeline" / "1.md").read_text(encoding="utf-8")
+    assert all(f"`a:{n}`" in full for n in range(30)) and "[レポートに戻る](../report.md)" in full
+    # 作り直すと前の経過のファイルは消える。行数の上限より短ければ、節に全部を載せてファイルを作らない
+    write_report(_summary(report_cfg={"report_timeline_lines": 40}), issues, tmp_path)
+    assert not (tmp_path / "timeline").exists()
+    assert "`a:15`" in _section((tmp_path / "report.md").read_text(encoding="utf-8"), 1)
+    # 書き出す先を渡さなければ、省かずに節に全部載せる
+    sec = _section(render(summary, issues, tmp_path), 1)
+    assert "省略" not in sec and all(f"`a:{n}`" in sec for n in range(30))
 
 
 def test_long_stall_is_an_item_with_answers_and_short_ones_are_merged(tmp_path):

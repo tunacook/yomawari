@@ -162,7 +162,7 @@ def _command_shown(d: dict[str, Any], keep: list[str]) -> bool:
 
 def timeline(log: Log, lo: int, hi: int, limit: int, launch: int | None = None) -> list[str]:
     """events.jsonl の [lo, hi) を、人が読める経過にする。同じ行が続けば「×n」にまとめ、limit 行を超えれば、
-    始めの 2/3 と終わりの 1/3 を残して間を省く。"""
+    始めの 2/3 と終わりの 1/3 を残して間を省く（limit が 0 なら省かない）。"""
     keep = list(log.cfg.get("report_timeline_commands") or [])
     rows: list[list[Any]] = []  # [時刻, 文, 回数]
     opened: set[str] = set()
@@ -231,11 +231,16 @@ def timeline(log: Log, lo: int, hi: int, limit: int, launch: int | None = None) 
         elif k == "choices":
             add(wall, f"選択肢が出た（{len(d.get('items') or [])} 個）")
     out = [f"{t} {text}" + (f" ×{n}" if n > 1 else "") for t, text, n in rows]
-    if len(out) > limit > 0:
-        head = limit * 2 // 3
-        tail = limit - head
-        out = [*out[:head], f"…（{len(out) - head - tail} 行省略）…", *out[-tail:]]
-    return out
+    return elide(out, limit, "…（{n} 行省略）…")
+
+
+def elide(rows: list[str], limit: int, mark: str) -> list[str]:
+    """limit 行を超えれば、始めの 2/3 と終わりの 1/3 を残し、間を mark（{n} に省いた行の数）の 1 行にする。"""
+    if len(rows) <= limit or limit <= 0:
+        return rows
+    head = limit * 2 // 3
+    tail = limit - head
+    return [*rows[:head], mark.format(n=len(rows) - head - tail), *rows[-tail:]]
 
 
 def _texts_of(e: dict, menu: str) -> dict[str, str]:
@@ -344,7 +349,7 @@ def _issue_items(issues: list[Issue], log: Log | None, cfg: dict[str, Any]) -> l
                 lo, hi = log.around(first.wall, float(cfg["report_timeline_before_sec"]),
                                     float(cfg["report_timeline_after_sec"]))
                 item.timeline_label = f"最初の検出（{first.wall[11:19]}、起動 #{first.launch}）の前後"
-            item.timeline = timeline(log, lo, hi, int(cfg["report_timeline_lines"]), first.launch)
+            item.timeline = timeline(log, lo, hi, 0, first.launch)  # 全部。長ければ、レポートに載せるときに別のファイルへ分ける
             if first.action == "restart":
                 item.numbers.append(_recovery_of(log, first))
         items.append(item)
@@ -436,7 +441,7 @@ def _stall_items(stalls: list[Stall], log: Log | None, cfg: dict[str, Any]) -> l
             item.who, item.basis = WHO_HARNESS_STOPPED, "ロードと、読んだことのある本文の読み直しがほとんどだった"
         if log is not None:
             lo, hi = log.between(st.start_wall, st.end_wall)
-            item.timeline = timeline(log, max(0, lo - 1), hi, int(cfg["report_timeline_lines"]))
+            item.timeline = timeline(log, max(0, lo - 1), hi, 0)
             item.timeline_label = "区間の始めと終わり"
         items.append(item)
     if short:
@@ -509,9 +514,12 @@ def last_progress(events: list[dict]) -> dict | None:
 
 def render_top(items: list[Item], events: list[dict], duration_sec: float, launches: int, restarts: int,
                stopped: str, cfg: dict[str, Any], error_before: Any, interrupted: bool = False,
-               prev_items: dict[tuple[str, ...], tuple[str, int]] | None = None) -> list[str]:
+               prev_items: dict[tuple[str, ...], tuple[str, int]] | None = None,
+               files: dict[str, str] | None = None) -> list[str]:
     """「まとめ」「やること」と項目ごとの節。項目がなければ、問題が見つからず、やることがないとはっきり書く。
-    prev_items（前回のランの項目 → (見出し, 回数)）があれば、「やること」の表に前回の列を足す。"""
+    prev_items（前回のランの項目 → (見出し, 回数)）があれば、「やること」の表に前回の列を足す。
+    files を渡せば、report_timeline_lines より長い経過は始めと終わりだけを節に載せ、全部を別のファイル（timeline/<番号>.md）に
+    して files（レポートからの相対パス → 中身）に入れ、節からリンクする。渡さなければ、経過を省かずに節に全部載せる。"""
     nextstep.assign(items, cfg, error_before)
     out = ["## まとめ", ""]
     hours = duration_sec / 3600
@@ -602,7 +610,17 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
             log_name = "player.log" if first.launch == 0 else f"player.{first.launch}.log"
             out.append(f"- ログ: [{log_name}]({log_name})")
         if it.timeline:
-            out += [f"- 経過（{it.timeline_label}）:", "", "```text", *it.timeline, "```"]
+            limit = int(cfg["report_timeline_lines"])
+            if files is not None and len(it.timeline) > limit > 0:
+                # 長い区間は数万行になり、レポートに全部は載せられない。省いたところも人が読めるように、全部を別のファイルにする
+                name = f"timeline/{n}.md"
+                files[name] = "\n".join([f"# 経過: #{n} {it.title}", "", f"{it.timeline_label}。{len(it.timeline)} 行。",
+                                         "", "[レポートに戻る](../report.md)", "", "```text", *it.timeline, "```", ""])
+                shown = elide(it.timeline, limit, "…（{n} 行は、下の「経過の全部」に）…")
+                out += [f"- 経過（{it.timeline_label}。始めと終わり）:", "", "```text", *shown, "```",
+                        f"- 経過の全部（{len(it.timeline)} 行）: [{name}]({name})"]
+            else:
+                out += [f"- 経過（{it.timeline_label}）:", "", "```text", *it.timeline, "```"]
         out += ["", "- 判定: [ ] 正しい検出　[ ] 誤検知", ""]
     return out
 
