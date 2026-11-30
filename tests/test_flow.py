@@ -1314,6 +1314,49 @@ def test_next_question_right_after_an_answer_is_another_question():
         assert (("選択肢で答える", "main/s1:10"), ("はい",)) in run.flow.wrong
 
 
+MOVED_QUESTIONS = """
+[[flow]]
+name = "選択肢で答える"
+start = { choices = true }
+steps = [{ choose = [], note = "選択肢で答える" }]
+answers = [
+  { at = "main/s1:12", at_text = "どうする？", pick = ["いいえ"] },
+  { at = "main/s1:22", at_text = "これは？", pick = ["はい"] },
+]
+"""
+
+
+def test_next_question_right_after_an_answer_is_another_question_when_at_moved():
+    # スクリプトの行がずれて、どちらの質問の at も本文（at_text）で補っているときも、補った at で別の質問と分かれば、
+    # 正解のあと数行で着いた次の質問を、同じ質問に戻ったとはみなさない（補う前の at で見て、正解を外れと覚えた）
+    k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
+    s, st, run, _ = _session({"ai_context_lines": 3, "wrong_answer_prob": 0.0})
+    run.flow = FlowTracker(parse_flows(tomllib.loads(MOVED_QUESTIONS)["flow"]))
+    _ask_yes_no(s, st)
+    w = _weights(s, st)
+    assert w["click choices/いいえ"] == click * k  # ずれた at を補って、正解を使った
+    _choose(s, run, "いいえ", "b")
+    _feed(st, "choices_done")
+    _line(s, st, "main/s1:19", "では次")
+    _line(s, st, "main/s1:20", "これは？")
+    _feed(st, "choices", items=YES_NO)
+    w = _weights(s, st)
+    assert run.flow.ctx == ("選択肢で答える", "main/s1:20")
+    assert (("選択肢で答える", "main/s1:10"), ("いいえ",)) in run.flow.right
+    assert not run.flow.wrong
+    assert w["click choices/はい"] == click * k  # 次の質問の正解
+    # 外れたあと、同じ質問の行に戻ったなら、今までどおり同じ質問に戻ったとみなす
+    s, st, run, _ = _session({"ai_context_lines": 3, "wrong_answer_prob": 0.0})
+    run.flow = FlowTracker(parse_flows(tomllib.loads(MOVED_QUESTIONS)["flow"]))
+    _ask_yes_no(s, st)
+    _weights(s, st)
+    _choose(s, run, "はい", "a")
+    _ask_yes_no(s, st)
+    _weights(s, st)
+    assert run.flow.ctx == ("選択肢で答える", "main/s1:10")
+    assert (("選択肢で答える", "main/s1:10"), ("はい",)) in run.flow.wrong
+
+
 def test_long_reply_to_a_wrong_answer_returns_to_the_same_question_by_profile_at():
     # 外れへの返事が長くても（バッドエンドを最後まで読んでから、別の行で同じ選択肢を出し直す）、プロファイルの正解の
     # 同じ at に並んだ行なら同じ質問に戻ったとみなす（行の数だけで見て、外れを正解と覚え、同じ外れをもう一度答えた）
