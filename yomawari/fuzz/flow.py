@@ -348,6 +348,9 @@ class FlowTracker:
         self.line_order: dict[str, int] = {}  # 本文の行 → 初めて読んだ順番（答えたあとの巻き戻しを見分ける）
         self.scene_after = False  # 答えて本文を読んだあとに scene が変わった
         self.question_at: int | None = None  # 答えた質問の始まりの行の、初めて読んだ順番
+        # 本文の行 → プロファイルの正解の at。at の行番号がずれていて、本文（at_text）で補った行（ループが入れる）。
+        # 同じ質問・別の質問を at で見分けるときに使う
+        self.at_of: dict[str, str] = {}
         self.exhausted_noted: set[Ctx] = set()
         self.picked: Counter[tuple[Ctx, Path]] = Counter()  # このランで、その組み合わせを選んだ回数
         # すべて試し終えた質問で、選ぶ手順のボタンを押した回数。多すぎたら、その質問をあきらめる（abandoned）
@@ -426,22 +429,27 @@ class FlowTracker:
         self.last_leaf = None
         self.last_done = None
 
+    def _at(self, line: str) -> str:
+        """行を、プロファイルの正解の at と比べる形に。本文で補った行（at の行番号がずれている）は、補った at にする。"""
+        return self.at_of.get(line, line)
+
     def _question_start(self, flow: Flow, line: str) -> int | None:
         """質問の始まりの行を、初めて読んだ順番で。プロファイルの正解の at に同じ質問の行が並んでいれば、そのうち
         いちばん先に読んだ行（出し直しの行で答えたとき、外れへの返事の行は出し直しの行より先に読んでいることがある）。"""
-        ats = [p for a in flow.answers if any(fnmatchcase(line, q) for q in a.at) for p in a.at]
-        found = [i for seen, i in self.line_order.items() if seen == line or any(fnmatchcase(seen, p) for p in ats)]
+        ats = [p for a in flow.answers if any(fnmatchcase(self._at(line), q) for q in a.at) for p in a.at]
+        found = [i for seen, i in self.line_order.items()
+                 if seen == line or any(fnmatchcase(self._at(seen), p) for p in ats)]
         return min(found) if found else None
 
-    @staticmethod
-    def _same_question(flow: Flow, before: str, line: str) -> bool:
+    def _same_question(self, flow: Flow, before: str, line: str) -> bool:
         """プロファイルの正解の at で、line が before と同じ質問の行と分かる（同じ正解の at に両方が並んでいる）。"""
+        before, line = self._at(before), self._at(line)
         return any(any(fnmatchcase(line, p) for p in a.at) and any(fnmatchcase(before, p) for p in a.at)
                    for a in flow.answers)
 
-    @staticmethod
-    def _other_question(flow: Flow, before: str, line: str) -> bool:
+    def _other_question(self, flow: Flow, before: str, line: str) -> bool:
         """プロファイルの正解の at で、line が before とは別の質問の行と分かる。"""
+        before, line = self._at(before), self._at(line)
         here = [a.at for a in flow.answers if any(fnmatchcase(line, p) for p in a.at)]
         return bool(here) and not any(fnmatchcase(before, p) for at in here for p in at)
 
@@ -464,7 +472,9 @@ class FlowTracker:
                         # ただし、プロファイルの正解の at で別の質問の行と分かれば、正解して次の質問に着いた
                         # （正解のあと 2〜4 行で次の質問が出て、正解を外れと覚えた）。
                         # 外れへの返事が長くても（バッドエンドを最後まで読んでから出し直す）、プロファイルの正解の同じ at に
-                        # 並んだ行なら同じ質問（行の数だけで見て、外れを正解と覚え、同じ外れをもう一度答えた）
+                        # 並んだ行なら同じ質問（行の数だけで見て、外れを正解と覚え、同じ外れをもう一度答えた）。
+                        # at の行番号がずれていて本文で補った行は、補った at で見る（補う前の at で見て、正解して
+                        # 次の質問に着いたのを別の質問と分からず、正解を外れと覚えた）
                         ctx = self.last_done
                     if ctx in self.timed_out:
                         self.blocked = ctx  # 時間をかけても答えられなかった質問。ループがプレイの目的を変える

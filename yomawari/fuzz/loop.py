@@ -699,6 +699,7 @@ class FuzzSession:
             texts[line_id] = text
             while len(texts) > 200:
                 del texts[next(iter(texts))]
+            self._note_moved_at(line_id, text)
         if not text:
             return
         speaker = d.get("speaker")
@@ -706,6 +707,19 @@ class FuzzSession:
         self.run.lines.append(line)
         if self.run.flow.active is not None and len(self.run.read_lines) < 200:
             self.run.read_lines.append(line)
+
+    def _note_moved_at(self, line_id: str, text: str) -> None:
+        """プロファイルの正解の at に当たらない行で、本文が近くの at の at_text に当たれば、その at を流れの追跡に覚えさせる
+        （at の行番号がずれていても、答えたあとに着いた質問が同じ質問か別の質問かを at で見分けるため）。"""
+        tracker, shift = self.run.flow, int(self.cfg["answer_at_shift"])
+        for flow in tracker.flows:
+            if any(fnmatchcase(line_id, p) for a in flow.answers for p in a.at):
+                return
+        for flow in tracker.flows:
+            moved = _moved_answers(flow.answers, line_id, text, shift)
+            if moved:
+                tracker.at_of[line_id] = moved[0][1]
+                return
 
     def _observe(self, ev: Event) -> None:
         """タイトル画面の再表示と解像度の変化を、直前に押したボタンの役割として確定する。"""
