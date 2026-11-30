@@ -218,7 +218,11 @@ class Harness:
                 # 見込んでいない終了は、人がゲームを閉じたのかもしれない。1回では確定せず、
                 # 前に押して終わらなかったボタンなら終了ボタンとはみなさない。終了を期待する操作と同じく起動し直して続ける
                 self._exit_after_op = True
-                if self._fuzz is not None and key in self._fuzz.survived:
+                # 前のランで押して先へ進んだボタンも、終わらなかったボタンとして扱う。このランでまだ押していないと、
+                # 押した直後に人がゲームを閉じただけで終了ボタンと推定し、以後のランで押さなくなる
+                # （ランの最初に「はじめから」を押した直後に閉じ、次のランはタイトル画面から 1 時間進まなかった）
+                if self._fuzz is not None and (key in self._fuzz.survived
+                                               or key in self._fuzz.experience.progressed_targets()):
                     self.notes.append(
                         f"`{key}` を押した直後にゲームが終了コード 0 で終わったが、前に押したときは終わらなかったので、"
                         f"終了ボタンとはみなさなかった（起動 #{ev.launch}。人がゲームを閉じたのかもしれない）"
