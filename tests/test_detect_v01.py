@@ -159,6 +159,19 @@ def test_v01_skips_transition_load_boot_away_and_ignored(repo_rules):
     # 暗転・遷移とセーブのロードのあいだは数えない
     assert run(fresh(), shown + [ev("transition", 1.5, name="fade", phase="start")] + blacks) == []
     assert run(fresh(), shown + [ev("load", 1.5, slot="s", phase="start")] + blacks) == []
+    # 押せるボタンのない modal の画面（ゲームが独自に作った幕）が開いているあいだは数えない。閉じてから min_sec 続けば数える
+    # （独自の幕で暗転して次のスクリプトを読み込む 4 秒を、何も描かれていないと数えた）
+    curtain = ev("menu", 1.5, name="Curtain", modal=True, buttons=[])
+    assert run(fresh(), shown + [curtain] + blacks) == []
+    closed = run(fresh(), shown + [curtain, ev("menu_close", 5.5, name="Curtain")] + blacks)
+    assert [i.t for i in closed] == [6]
+    # ボタンのある modal や、ボタンのない modal でない画面は幕とみなさない
+    for m in (ev("menu", 1.5, name="Dialog", modal=True, buttons=[{"name": "OK"}]),
+              ev("menu", 1.5, name="Hud", modal=False, buttons=[])):
+        assert len(run(fresh(), shown + [m] + blacks)) == 1
+    # 幕だった画面にボタンが出たら、幕ではなくなる
+    assert len(run(fresh(), shown + [curtain, ev("menu", 1.6, name="Curtain", modal=True, buttons=[{"name": "OK"}])]
+                   + blacks)) == 1
     # ロードが終わったら数える
     assert len(run(fresh(), shown + [ev("load", 1.5, slot="s", phase="start"), ev("load", 5.5, slot="s", phase="end")]
                    + blacks)) == 1
