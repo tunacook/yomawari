@@ -13,7 +13,7 @@ Unity製ノベルゲームのビルド（.app / .exe）を、人がゲームを�
 - ゲーム側は `unity/com.tunacook.yomawari/`（UPM パッケージ）。`[YOMAWARI]` 行の形式を変えるときは、パッケージ・ハーネス・`DESIGN.md` §3 を同じ PR で変える。パッケージの `.meta` は Unity プロジェクトから `file:` パスで参照して Editor に生成させ、コミットする
 
 ## 環境
-- Python 3.11+、arm64 ネイティブ、uv で管理
+- Python 3.15+、arm64 ネイティブ、uv で管理
 - 開発用インストール: `uv tool install --editable .`
 - コマンド: `yomawari`（エイリアス `ymw`）
 - 主な実行環境は M3 Mac。Windows 対応は後日
