@@ -7,7 +7,7 @@ Apple Silicon の Mac で yomawari を動かすまでの手順。Windows は [se
 | 項目 | 内容 |
 |---|---|
 | Mac | Apple Silicon（作者は M3 Max で動かしている）。Intel の Mac では確かめておらず、`yomawari doctor` も arm64 の Python だけを OK にする |
-| Python | 3.11 以上（arm64）。`uv sync` で入る 3.12 で動かしている |
+| Python | 3.11 以上（arm64）。`uv sync` で入る 3.15 で動かしている |
 | メモリ | 画像による判定（Ollama）を使うなら 16GB 以上（使わなければ、ゲームが動く分があればよい） |
 
 macOS のバージョンごとの確認状況。
@@ -52,7 +52,7 @@ which uv    # ~/.local/bin/uv と出ればよい
 ### 3. リポジトリの準備とテスト
 ```zsh
 git clone git@github.com:tunacook/yomawari.git && cd yomawari
-uv sync            # arm64 の Python 3.12 を uv が自動で取得する
+uv sync            # arm64 の Python 3.15 を uv が自動で取得する
 uv run python -c "import platform; print(platform.machine())"   # arm64 と出ればよい
 uv run pytest -q
 ```
