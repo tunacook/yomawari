@@ -1592,6 +1592,9 @@ class UniformScreenDetector(Detector):
     def reset_launch(self) -> None:
         self.shown = False  # 起動してから、ゲームが本文か画面を出した
         self.transitions: set[str] = set()
+        # 開いている、押せるボタンのない modal の画面。ゲームが独自に作った幕（暗転）とみなす。パッケージが遷移と
+        # 分かるのはエンジンの遷移・ロード画面だけで、独自の幕のあいだ（次のスクリプトの読み込みなど）を数えた
+        self.covers: set[str] = set()
         self.loading = False
         self.away = False  # ウィンドウが前面にない・見えない、画面のロック・消灯中
         self.line: str | None = None
@@ -1627,6 +1630,15 @@ class UniformScreenDetector(Detector):
             elif ev.kind == "load":
                 self.loading = d.get("phase") == "start"
                 self.since = None
+            if ev.kind == "menu" and d.get("name"):
+                if d.get("modal") and not d.get("buttons"):
+                    self.covers.add(str(d["name"]))
+                    self.since = None
+                else:
+                    self.covers.discard(str(d["name"]))
+            elif ev.kind == "menu_close" and d.get("name") in self.covers:
+                self.covers.discard(str(d["name"]))
+                self.since = None
             return []
         if ev.kind == "proc_stats":
             sysd = d.get("sys") or {}
@@ -1640,7 +1652,7 @@ class UniformScreenDetector(Detector):
         uniform, ink = d.get("uniform"), d.get("ink")
         # 単色でも、文字などが描かれていれば数えない（黒い背景に本文だけ、など）。ink がなければ確かめられないので数えない
         if (uniform is None or uniform < self.share or ink is None or ink >= self.ink or not self.shown
-                or self.transitions or self.loading or self.away or self._ignored()):
+                or self.transitions or self.covers or self.loading or self.away or self._ignored()):
             self.since = None
             return []
         if self.since is None:
