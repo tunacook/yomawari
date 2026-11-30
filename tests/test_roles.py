@@ -311,6 +311,19 @@ def test_unexpected_exit_after_button_that_survived_before_is_not_exit(tmp_path)
     assert h._exit_after_op and h.issues == []
 
 
+def test_unexpected_exit_after_button_that_progressed_in_earlier_runs_is_not_exit(tmp_path):
+    # 前のランで押して先へ進んだボタンなら、このランでまだ押していなくても終了ボタンとはみなさない
+    book = RoleBook(HINTS)
+    h = _harness(tmp_path, book)
+    h._fuzz = FuzzRun(mode="random", decider=RandomDecider(random.Random(1), 0.3), guard=Guard({}, book=book),
+                      rng=random.Random(1), cfg=CFG, response_timeout=0.25)
+    h._fuzz.experience.ops["menus:TitleUI"] = {"click TitleUI/Start": {"tries": 3, "progress": 2, "rewind": 0}}
+    h._on_event(Event("proc", "proc_exit", {"code": 0, "by_harness": False, "after_op": "TitleUI/Start"}, 0))
+    assert "TitleUI/Start" not in book.entries
+    assert any("終了ボタンとはみなさなかった" in n for n in h.notes)
+    assert h._exit_after_op and h.issues == []
+
+
 def test_button_pressed_before_next_press_survived():
     s, st, _, windows, _ = _session()
     s.pointer = Pointer(windows, RecordingDriver(), 1, st, activate_wait=0)
