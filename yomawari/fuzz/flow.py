@@ -434,6 +434,12 @@ class FlowTracker:
         return min(found) if found else None
 
     @staticmethod
+    def _same_question(flow: Flow, before: str, line: str) -> bool:
+        """プロファイルの正解の at で、line が before と同じ質問の行と分かる（同じ正解の at に両方が並んでいる）。"""
+        return any(any(fnmatchcase(line, p) for p in a.at) and any(fnmatchcase(before, p) for p in a.at)
+                   for a in flow.answers)
+
+    @staticmethod
     def _other_question(flow: Flow, before: str, line: str) -> bool:
         """プロファイルの正解の at で、line が before とは別の質問の行と分かる。"""
         here = [a.at for a in flow.answers if any(fnmatchcase(line, p) for p in a.at)]
@@ -450,13 +456,15 @@ class FlowTracker:
                 if f.start.match(state, opened_by):
                     ctx = (f.name, (state.line or {}).get("line_id") or state.scene or "")
                     if (self.last_done is not None and self.last_done[0] == f.name
-                            and self.lines_after <= retry_lines
+                            and (self.lines_after <= retry_lines or self._same_question(f, self.last_done[1], ctx[1]))
                             and not self._other_question(f, self.last_done[1], ctx[1])):
                         # 答えてから数行で同じ流れがまた始まった: 外れへの返事を読んで、同じ質問に戻った。
                         # 返事の行は外れ方ごとに違うので、行で見ると同じ質問が別々になり、外れを何度も試す
                         # （外れ方で 318 行目と 323 行目に分かれた）。
                         # ただし、プロファイルの正解の at で別の質問の行と分かれば、正解して次の質問に着いた
-                        # （正解のあと 2〜4 行で次の質問が出て、正解を外れと覚えた）
+                        # （正解のあと 2〜4 行で次の質問が出て、正解を外れと覚えた）。
+                        # 外れへの返事が長くても（バッドエンドを最後まで読んでから出し直す）、プロファイルの正解の同じ at に
+                        # 並んだ行なら同じ質問（行の数だけで見て、外れを正解と覚え、同じ外れをもう一度答えた）
                         ctx = self.last_done
                     if ctx in self.timed_out:
                         self.blocked = ctx  # 時間をかけても答えられなかった質問。ループがプレイの目的を変える
