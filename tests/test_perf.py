@@ -389,7 +389,7 @@ def test_parse_ioreg_gpu():
 
 
 def test_r10_commands_need_repeats_and_a_bad_change_itself(repo_rules, repo_perf):
-    # コマンドごとの前回比は、今回も前回も min_cmd_runs 回以上実行したものだけ。今回の上がり方そのものも cpu_add 以上
+    # コマンドごとの前回比は、今回も前回も min_cmd_runs（5）回以上実行したものだけ。今回の上がり方そのものも cpu_add 以上
     # のときだけ（1 回だけ実行した演出で、CPU の上がり方 -16 → +3 ポイントを Major にした）
     s = warm(repo_rules, repo_perf)
     perf = s.engine.perf
@@ -398,12 +398,17 @@ def test_r10_commands_need_repeats_and_a_bad_change_itself(repo_rules, repo_perf
         "@back few_past": {"n": 1, "cpu": 2.0},
         "@back small": {"n": 5, "cpu": -16.0},
         "@back heavy": {"n": 5, "cpu": 2.0},
+        "@back three": {"n": 3, "cpu": 2.0},
+        "@back three_now": {"n": 5, "cpu": 2.0},
     }}]
     perf.cmd_stats = {
         "@back once": {"cpu": [30.0]},  # 今回 1 回だけ
-        "@back few_past": {"cpu": [30.0, 30.0, 30.0]},  # 前回 1 回だけ
-        "@back small": {"cpu": [3.0, 3.0, 3.0]},  # 下がっていたものが少し上がっただけ
-        "@back heavy": {"cpu": [30.0, 30.0, 30.0]},
+        "@back few_past": {"cpu": [30.0] * 5},  # 前回 1 回だけ
+        "@back small": {"cpu": [3.0] * 5},  # 下がっていたものが少し上がっただけ
+        "@back heavy": {"cpu": [30.0] * 5},
+        # 3 回では、短い山がどこに入るかの揺れが平均に残る（変えていない演出で +4 → +20 ポイントと出した）
+        "@back three": {"cpu": [30.0] * 5},  # 前回 3 回だけ
+        "@back three_now": {"cpu": [30.0] * 3},  # 今回 3 回だけ
     }
     issues = [i for i in s.engine.finish(s.t) if i.rule_id == "R-10"]
     assert len(issues) == 1
