@@ -1314,6 +1314,26 @@ def test_next_question_right_after_an_answer_is_another_question():
         assert (("選択肢で答える", "main/s1:10"), ("はい",)) in run.flow.wrong
 
 
+def test_long_reply_to_a_wrong_answer_returns_to_the_same_question_by_profile_at():
+    # 外れへの返事が長くても（バッドエンドを最後まで読んでから、別の行で同じ選択肢を出し直す）、プロファイルの正解の
+    # 同じ at に並んだ行なら同じ質問に戻ったとみなす（行の数だけで見て、外れを正解と覚え、同じ外れをもう一度答えた）
+    s, st, run, _ = _session({"ai_context_lines": 3, "wrong_answer_prob": 0.0})
+    run.flow = FlowTracker(parse_flows(tomllib.loads(TWO_QUESTIONS)["flow"]))
+    _ask_yes_no(s, st)
+    _weights(s, st)
+    _choose(s, run, "はい", "a")
+    _feed(st, "choices_done")
+    _scene(s, st, "ending/bad")
+    for n in range(FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"ending/bad:{n}", "外れのつづき")
+    _ask_yes_no(s, st, "main/s1:11")
+    _weights(s, st)
+    assert run.flow.ctx == ("選択肢で答える", "main/s1:10")
+    assert (("選択肢で答える", "main/s1:10"), ("はい",)) in run.flow.wrong
+    assert not run.flow.right
+    assert not any("同じ質問に戻らずに先へ進んだ" in n for n in run.flow.summary())
+
+
 def test_answer_is_not_judged_after_harness_rewinds_before_the_question():
     # 答えたあと、scene が変わらないまま質問より前の行に戻った（巻き戻し）・流れの外でセーブをロードしたなら、
     # また同じ質問に着いても外れとしない（正解を答えて先へ進んでから巻き戻し、正解を外れと覚えた）
