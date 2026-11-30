@@ -21,7 +21,7 @@ Unity のゲームでも、Naninovel がないと、パッケージのうち、�
 
 | 層 | 使っているもの | 用途 |
 |---|---|---|
-| ハーネス本体 | Python 3.11 以上（arm64 ネイティブ）、asyncio | ゲームの起動・監視・操作・判定を1つのイベントループで回す |
+| ハーネス本体 | Python 3.15 以上（arm64 ネイティブ）、asyncio | ゲームの起動・監視・操作・判定を1つのイベントループで回す |
 | パッケージ管理 | [uv](https://docs.astral.sh/uv/)、`pyproject.toml`、`uv.lock`、hatchling | Python 本体・依存の取得、`yomawari` コマンドのインストール |
 | CLI・表示 | [Typer](https://typer.tiangolo.com/)、[Rich](https://rich.readthedocs.io/) | `yomawari run` / `doctor` / `builds` などのコマンドと、ラン中の進捗表示 |
 | 設定 | TOML（[tomlkit](https://tomlkit.readthedocs.io/)、標準の `tomllib`）、YAML（[PyYAML](https://pyyaml.org/)） | `yomawari.toml`（tomlkit。対話登録で書き足してもコメントが残る）、ゲームのプロファイル（tomllib）、検出ルール `rules.yaml` と役割のキーワード（YAML） |

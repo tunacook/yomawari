@@ -3,7 +3,7 @@ name = "yomawari"
 version = "0.1.0"
 description = "Unity製ノベルゲームのビルドを夜間に自動プレイし、問題をMarkdownレポートにまとめるハーネス"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.15"
 dependencies = [
     "typer>=0.12",
     "rich>=13",
