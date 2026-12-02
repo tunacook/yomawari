@@ -80,6 +80,10 @@ class SettingsTour:
     restoring: bool = False  # 変えた GUARDED_KEYS の設定を、元の値に戻しにいっている
     restored: int = 0
     restore_failed: Counter[str] = field(default_factory=Counter)
+    # 変えに行くあいだに押しにいった、ボタンでない一歩（右クリック・キー）のうち、押しても反応がなかった（状態, 操作）。
+    # 変えに行くのを終えるまで、同じ状態では押しにいかない（セーブの画面が開いているあいだ、効かない右クリックを
+    # 押し続けて、変えに行くたびに時間切れまで使った）
+    dead: set[tuple[str, str]] = field(default_factory=set)
 
     @property
     def enabled(self) -> bool:
@@ -121,6 +125,7 @@ class SettingsTour:
 
     def _finish(self, now: float) -> None:
         self.target = None
+        self.dead.clear()
         self.restoring = False
         self.next_t = now + self.interval
 
@@ -152,8 +157,9 @@ class SettingsTour:
 
     def apply(self, cands: list[Op], menus: set[str], settings: dict[str, Any] | None,
               buttons: dict[str, dict[str, Any]], routes: dict[str, list[list[str]]],
-              guarded: set[str] | frozenset[str] = frozenset()) -> list[Op]:
-        """変えに行っている設定を変えるボタンと、その画面を開くボタンを優先する。"""
+              guarded: set[str] | frozenset[str] = frozenset(), key: str | None = None) -> list[Op]:
+        """変えに行っている設定を変えるボタンと、その画面を開くボタンを優先する。
+        key はいまの状態。ボタンでない一歩は、この状態で押して反応がなかったら（dead）優先しない。"""
         if self.target is None:
             return cands
         now = settings or {}
@@ -182,7 +188,8 @@ class SettingsTour:
         for op in cands:
             t = op.target
             # 開き方の最初の一歩が右クリック・キーなら、その操作（ボタンでない）も押しにいく
-            if (t is not None and t.kind == "button" and t.label in boost) or (t is None and op.label in boost):
+            if (t is not None and t.kind == "button" and t.label in boost) or (
+                    t is None and op.label in boost and (key, op.label) not in self.dead):
                 op = dataclasses.replace(op, novelty=False, by="settings").scaled("settings", self.factor)
             out.append(op)
         return out

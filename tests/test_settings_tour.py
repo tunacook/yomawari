@@ -6,7 +6,7 @@ import random
 from yomawari.detect.engine import Engine
 from yomawari.events import Event
 from yomawari.fuzz.experience import Experience
-from yomawari.fuzz.ops import Op
+from yomawari.fuzz.ops import Op, state_key
 from yomawari.fuzz.settings_tour import SCREEN_KEYS, SettingsTour, VolumeHold
 
 from .test_fuzz import _LANG, _PAUSE, _SETTINGS, _locale_session
@@ -280,6 +280,26 @@ def test_route_starts_with_right_click_and_tour_presses_it(tmp_path):
     run.tour.step(0.0, run.experience.setting_buttons, random.Random(1))
     w = {op.label: op.weight for op in s2._apply_tour([Op("right_click", weight=1.0), Op("advance", weight=20.0)])}
     assert w == {"right_click": 20.0, "advance": 20.0}
+
+    # 右クリックが効かない画面（セーブの画面など）が開いている: 押して反応がなかったら、その画面では優先しない
+    other = {"name": "SaveUI", "modal": True, "buttons": [{"name": "BackButton", "rect": [0.1, 0.8, 0.3, 0.9]}]}
+    st2.feed(Event("game", "menu", other, 0))
+    rc = s2._apply_tour([Op("right_click", weight=1.0)])[0]
+    assert rc.weight == 20.0 and rc.by == "settings"
+
+    async def nothing(op):
+        return True
+
+    s2._do = nothing
+    s2.run.response_timeout = 0.05
+    asyncio.run(s2._normal(rc, state_key(st2), False))
+    assert [op.weight for op in s2._apply_tour([Op("right_click", weight=1.0)])] == [1.0]
+    # 画面を閉じたら（右クリックが効いた状態）、また優先する
+    st2.feed(Event("game", "menu_close", {"name": "SaveUI"}, 0))
+    assert [op.weight for op in s2._apply_tour([Op("right_click", weight=1.0)])] == [20.0]
+    # 変えに行くのを終えたら、忘れる
+    run.tour.changed({"master_volume"}, None, 1.0)
+    assert run.tour.dead == set()
 
 
 def test_move_keys_are_not_openers():
