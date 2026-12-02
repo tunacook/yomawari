@@ -1399,7 +1399,7 @@ class FuzzSession:
             added = {op.target.label for op in extra if op.target is not None}
             cands = cands + extra
         out = run.tour.apply(cands, set(self.state.menus), self.state.settings,
-                             exp.setting_buttons, exp.setting_routes, guarded)
+                             exp.setting_buttons, exp.setting_routes, guarded, state_key(self.state))
         # 足したボタンのうち、変えに行く設定のために押すもの（by="settings"）だけを残す。ほかは通常の操作として押さない
         # （解像度を変えに行くあいだに、フルスクリーンのボタンを通常の操作で押した）
         return [op for op in out if op.by == "settings" or op.target is None or op.target.label not in added]
@@ -2964,6 +2964,8 @@ class FuzzSession:
                     self.run.experience.setting_changed(op.target.label, effect, self._route(op.target.menu))
         else:
             self.run.stats["no_response"] += 1
+            if op.by == "settings" and op.target is None:
+                self.run.tour.dead.add((key, op.label))
         if self.state.settings_changes != settings_before:
             now = self.state.settings or {}
             changed = {k for k, v in now.items() if k != "locales" and values_before.get(k) != v}
