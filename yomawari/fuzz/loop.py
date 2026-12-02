@@ -190,8 +190,9 @@ class FuzzRun:
     recent: deque[str] = field(default_factory=lambda: deque(maxlen=10))
     responsive: set[tuple[str, str]] = field(default_factory=set)  # (状態, 操作) のうち、反応があったもの
     hits: Counter[tuple[str, str]] = field(default_factory=Counter)  # (状態, 操作) ごとの、反応があった回数
-    # 押すと切り替わる操作（トグル、押すと設定の値だけが変わるもの）。オンになったあとは、もう一度押しても何も起きない
-    # ことがあるので、応答確認に使わない（押してロードに切り替えたタブを応答確認で押し直し、S-01 にした）
+    # 押すと切り替わる操作（トグル、押すと設定の値だけが変わるもの、ほかのボタンの文字だけが変わるページ・タブ）。
+    # オンになったあとは、もう一度押しても何も起きないことがあるので、応答確認に使わない
+    # （押してロードに切り替えたタブを応答確認で押し直し、S-01 にした）
     switches: set[str] = field(default_factory=set)
     # 押すと設定の値だけが変わったボタン（label）→ 変わった設定と、押したあとの値。同じ値のときに押して反応しないのは、
     # 「選ばれている値を押しても作用しない」ことを確かめた押下で、不具合としない（選ばれている
@@ -2950,7 +2951,9 @@ class FuzzSession:
         if responded:
             self.run.responsive.add((key, op.label))
             self.run.hits[(key, op.label)] += 1
-            if op.target is not None and (op.target.type == "toggle" or (
+            # ほかのボタンの文字だけが変わった（ページ・タブを切り替えた）ものも、選ばれているものを押し直すと何も起きない
+            # （セーブ画面で、表示中のページのボタンを応答確認で押し、S-01 にした）
+            if op.target is not None and (op.target.type == "toggle" or texts_changed or (
                     self.state.settings_changes != settings_before and not screen_changed)):
                 self.run.switches.add(op.label)
             if op.target is not None and self.state.settings_changes != settings_before and not screen_changed:

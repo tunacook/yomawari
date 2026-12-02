@@ -729,6 +729,8 @@ def test_text_change_in_same_screen_counts_as_response():
     assert res["responded"] and res["texts_changed"] and not res["screen_changed"]
     assert target.label not in run.silent
     assert st.read_text["AlbumUI/Slot"] == "11/10 09:00"
+    # 表示中のページのボタンは押し直しても何も起きないので、応答確認に使わない
+    assert f"click {target.label}" in run.switches
     # 同じページをもう一度押しても、文字は変わらないので反応なし
     asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
     res = [e.data for e in events if e.kind == "op_result"][-1]
