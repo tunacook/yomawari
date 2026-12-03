@@ -83,6 +83,12 @@ def test_a03_volume_not_effective(repo_rules):
     issues = run(e, events, ticks=range(0, 30))
     assert [(i.rule_id, i.evidence["setting"], i.evidence["expected_db"]) for i in issues] == [
         ("A-03", "master_volume", -12.0)]
+    # BGM が鳴っていれば、BGM の音量も見る
+    e = Engine({"A-03": repo_rules["A-03"]})
+    events = [settings(0, bgm=0.0), ev("bgm_play", 0, id="Music/A"), settings(15, bgm=0.8)]
+    events += [hb(t, -38.0) for t in range(1, 30)]
+    issues = run(e, events, ticks=range(0, 30))
+    assert [(i.rule_id, i.evidence["setting"]) for i in issues] == [("A-03", "bgm_volume")]
 
 
 def test_a03_volume_effective_or_not_judged(repo_rules):
@@ -100,6 +106,11 @@ def test_a03_volume_effective_or_not_judged(repo_rules):
         e = Engine({"A-03": repo_rules["A-03"]})
         events = [settings(0), settings(15, master=0.1), *extra] + [hb(t, db) for t in range(1, 30)]
         assert run(e, events, ticks=range(0, 30)) == [], extra
+    # BGM が鳴っていない（止まったあと、効果音だけが鳴っている）ときに BGM の音量を変えた
+    e = Engine({"A-03": repo_rules["A-03"]})
+    events = [settings(0, bgm=0.0), ev("bgm_play", 0, id="Music/A"), ev("bgm_stop", 5, id="Music/A"),
+              settings(15, bgm=0.8)] + [hb(t, -38.0) for t in range(1, 30)]
+    assert run(e, events, ticks=range(0, 30)) == []
     # 古いパッケージ（audio_db を出さない）
     e = Engine({"A-03": repo_rules["A-03"]})
     events = [settings(0), settings(15, master=0.1)] + [ev("heartbeat", t, fps=60) for t in range(1, 30)]

@@ -776,7 +776,9 @@ class VolumeEffectDetector(Detector):
     変わらない。見込みは 20·log10(後の値 / 前の値) dB（0 は min_volume として数える）。見込みが min_change_db 以上のときだけ、
     変える前の window_sec と、変えて settle_sec たってからの window_sec の中央値を比べ、変わった量が見込みの effect_ratio
     未満なら出す。比べるあいだに BGM が変わった・ボイスが鳴った・ほかの設定を変えた・音が小さすぎる（silent_db 未満）・
-    heartbeat が min_samples に足りないときは判定しない。効果音・ボイスの音量は、ほかの音と分けられないので見ない。"""
+    heartbeat が min_samples に足りないときは判定しない。BGM が鳴っていないときの bgm_volume も判定しない（効果音だけが
+    鳴っているあいだに BGM の音量を上げ、出力が変わらないのを効いていないとした）。効果音・ボイスの音量は、ほかの音と
+    分けられないので見ない。"""
 
     KEYS = ("master_volume", "bgm_volume")
 
@@ -793,6 +795,7 @@ class VolumeEffectDetector(Detector):
         self.levels: list[tuple[float, float]] = []  # (時刻, audio_db)
         self.marks: list[float] = []  # BGM・ボイスが変わった時刻（比べるあいだにあれば判定しない）
         self.voice = False
+        self.bgm: set[str] = set()  # 鳴っている BGM
         self.settings: dict[str, float] = {}
         self.changes: list[float] = []  # 設定を変えた時刻
         self.pending: list[tuple[float, str, str, float, float]] = []  # (時刻, wall, key, 前, 後)
@@ -806,6 +809,7 @@ class VolumeEffectDetector(Detector):
             self.pending.clear()
             self.settings.clear()
             self.voice = False
+            self.bgm.clear()
         elif ev.kind == "heartbeat" and isinstance(d.get("audio_db"), (int, float)):
             self.levels.append((ev.t, float(d["audio_db"])))
             if self.voice:
@@ -815,6 +819,11 @@ class VolumeEffectDetector(Detector):
         elif ev.kind in ("bgm_play", "bgm_stop", "voice"):
             self.marks.append(ev.t)
             self.voice = self.voice or ev.kind == "voice"
+            bgm = str(d.get("id") or "")
+            if ev.kind == "bgm_play":
+                self.bgm.add(bgm)
+            elif ev.kind == "bgm_stop":
+                self.bgm.discard(bgm)
         elif ev.kind == "voice_stop":
             self.marks.append(ev.t)
             self.voice = False
@@ -828,6 +837,8 @@ class VolumeEffectDetector(Detector):
                 self.settings[key] = float(v)
                 if old is not None and old != v:
                     changed = True
+                    if key == "bgm_volume" and not self.bgm:
+                        continue
                     self.pending.append((ev.t, ev.wall, key, old, float(v)))
             if changed or self.changes:
                 self.changes.append(ev.t)  # settings は値が変わったときだけ出る（最初の 1 回を除く）
