@@ -7,7 +7,7 @@
 | ev | 出すタイミング |
 |---|---|
 | `boot` | 起動直後（`version`, `build_type`, `build_guid`, `unity`） |
-| `heartbeat` | 1 秒ごと（`fps`, `frame_max`, `gc_mem`, `mem_total`, `mem_gfx`, `audio_db`。`mem_*` は `ProfilerRecorder` で読めるときだけ。`audio_db` はその 1 秒の最終出力の大きさ（dBFS。無音は -100）） |
+| `heartbeat` | 1 秒ごと（`fps`, `frame_max`, `gc_mem`, `mem_total`, `mem_gfx`, `audio_db`。`mem_*` は `ProfilerRecorder` で読めるときだけ。`audio_db` はその 1 秒の最終出力の大きさ（dBFS。無音は -100）。種類ごとのメモリ（`mem_tex` など）と数（`n_tex` など）も、読めるときだけ付ける。音声以外は development build でだけ読める） |
 | `log_error` | Error / Exception / Assert のログ（`type`, `message`, `stack`） |
 | `resolution` | 起動直後と、解像度か画面モードが変わったとき（`w`, `h`, `mode`） |
 

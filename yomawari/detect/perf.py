@@ -45,6 +45,10 @@ PRESSURE = ("normal", "warning", "critical")
 MEMS = ("rss", "total", "gfx")
 MEM_JA = {"rss": "RSS", "total": "Total Used Memory", "gfx": "Gfx Used Memory"}
 METRIC_JA = {"fps": "FPS", "cpu": "CPU", "gpu": "GPU", **MEM_JA}
+# heartbeat の種類ごとのメモリ（バイト）と数。R-01 で、何が増えたかを書く（development build でだけ読めるものが多い）
+PART_MEM = {"mem_tex": "テクスチャ", "mem_mesh": "メッシュ", "mem_mat": "マテリアル", "mem_audio": "音声"}
+PART_COUNT = {"n_tex": "テクスチャ", "n_mesh": "メッシュ", "n_mat": "マテリアル", "n_asset": "アセット",
+              "n_go": "GameObject", "n_obj": "オブジェクト"}
 
 
 @dataclass
@@ -57,6 +61,7 @@ class Sample:
     gpu: float | None = None
     threads: int | None = None
     mem: dict[str, float] = field(default_factory=dict)  # MB
+    parts: dict[str, float] = field(default_factory=dict)  # 種類ごとのメモリ（MB）と数（PART_MEM・PART_COUNT）
     scene: str | None = None
     line: str | None = None
     transition: bool = False
@@ -380,9 +385,11 @@ class PerfMonitor:
         for src, dst in (("mem_total", "total"), ("mem_gfx", "gfx")):
             if d.get(src) is not None:
                 mem[dst] = float(d[src]) / MB
+        parts = {k: float(d[k]) / (MB if k in PART_MEM else 1) for k in (*PART_MEM, *PART_COUNT)
+                 if isinstance(d.get(k), (int, float))}
         s = Sample(
             t=ev.t, launch=ev.launch, fps=_num(d.get("fps")), frame=_num(d.get("frame_max")),
-            cpu=_num(st.get("cpu")), gpu=_num(st.get("gpu")), threads=st.get("threads"), mem=mem,
+            cpu=_num(st.get("cpu")), gpu=_num(st.get("gpu")), threads=st.get("threads"), mem=mem, parts=parts,
             scene=self.scene, line=self.line, transition=bool(self.transitions) or self.loading,
             settling=ev.t < self.settle_until, out=reasons,
         )
@@ -738,10 +745,13 @@ class PerfMonitor:
             up = seg[-1][1] - seg[0][1]
             if span < span_min or up < rise:
                 continue
+            first, last = (
+                [s for s in xs if int((s.t - t0) // bucket) == b] for b in (seg[0][0], seg[-1][0]))
+            text, parts = _parts_growth(first, last)
             out += self._issue("R-01", f"起動 #{self.launch} で、{MEM_JA[m]} の下限（{bucket / 60:.0f} 分ごとの最小）が "
                                f"{span / 60:.0f} 分間下がらずに増え続けています（{seg[0][1]:.0f} → {seg[-1][1]:.0f}MB、"
-                               f"1 時間あたり {up / span * 3600:.0f}MB）。使い終わったメモリが解放されていない可能性があります",
-                               key=f"{self.launch}|{m}", s=xs[-1], t=now)
+                               f"1 時間あたり {up / span * 3600:.0f}MB）。使い終わったメモリが解放されていない可能性があります"
+                               + text, key=f"{self.launch}|{m}", s=xs[-1], t=now, parts=parts)
         return out
 
     def _threads(self, now: float) -> list[Issue]:
@@ -1060,3 +1070,23 @@ def _slope(pts: list[tuple[float, float]]) -> float:
     my = sum(v for _, v in pts) / n
     den = sum((t - mx) ** 2 for t, _ in pts)
     return 0.0 if den == 0 else sum((t - mx) * (v - my) for t, v in pts) / den
+
+
+def _parts_growth(first: list[Sample], last: list[Sample]) -> tuple[str, dict[str, float]]:
+    """増え続けた区間の最初と最後の区切りで、種類ごとのメモリと数の下限を比べる。パッケージが出さない
+    （development build でない・古いパッケージ）ときは書かない。"""
+    def floor(xs: list[Sample], k: str) -> float | None:
+        vals = [s.parts[k] for s in xs if k in s.parts]
+        return min(vals) if vals else None
+
+    diff: dict[str, float] = {}
+    for k in (*PART_MEM, *PART_COUNT):
+        a, b = floor(first, k), floor(last, k)
+        if a is not None and b is not None:
+            diff[k] = round(b - a, 1)
+    if not diff:
+        return "", {}
+    mems = sorted((k for k in PART_MEM if abs(diff.get(k, 0)) >= 1), key=lambda k: -diff[k])
+    words = [f"{PART_MEM[k]} {diff[k]:+.0f}MB" for k in mems]
+    words += [f"{PART_COUNT[k]}の数 {diff[k]:+.0f}" for k in PART_COUNT if diff.get(k)]
+    return f"。同じ区間の種類ごとの下限の増え方: {'、'.join(words) or 'どれもほとんど変わらなかった'}", diff
