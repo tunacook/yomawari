@@ -90,6 +90,21 @@ def test_v01_short_or_colored_or_not_uniform(repo_rules):
     assert "単色（#ffffff）" in issues[0].detail
 
 
+def test_v01_restarts_when_the_color_changes(repo_rules):
+    """暗転のあとに、別の色の幕がかかり始めた 1 枚を、幕が開いたと知らされる前に撮っても、同じ単色として続けて数えない。"""
+    e = Engine({"V-01": repo_rules["V-01"]})
+    base = [ev("launch", 0, source="harness"), ev("line", 1, line_id="a:1", text="x")]
+    dark = [frame(2 + 1.15 * i, uniform=0.9996, color=(29, 28, 29)) for i in range(3)]
+    gray = frame(5.45, uniform=0.9996, color=(126, 125, 126))
+    curtain = [gray, ev("menu", 5.5, name="Curtain", modal=True, buttons=[])]
+    assert run(e, base + dark + curtain) == []
+    # 色の小さな揺れは同じ色。書く色は単色が始まったときの色
+    e = Engine({"V-01": repo_rules["V-01"]})
+    events = base + dark + [frame(5.45, uniform=0.9996, color=(40, 40, 39)), frame(6.6, uniform=0.9996, color=(29, 28, 29))]
+    issues = run(e, events)
+    assert len(issues) == 1 and issues[0].evidence["color"] == [29, 28, 29] and "#1d1c1d" in issues[0].detail
+
+
 def test_v01_skips_screens_with_text_or_without_ink(repo_rules):
     """黒い背景に本文・サブタイトルだけの画面は、小さな絵では単色に見えるが、文字が描かれているので数えない。"""
     e = Engine({"V-01": repo_rules["V-01"]})
