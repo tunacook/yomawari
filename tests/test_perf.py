@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from yomawari.detect.engine import Engine
 from yomawari.detect.perf import MB, load_history
 from yomawari.events import Event
@@ -28,7 +30,7 @@ class Sim:
         self.issues += self.engine.feed(Event(source, kind, data, launch=self.launch, t=self.t, wall=f"w{self.t}"))
 
     def step(self, n=1, fps=60.0, frame=17.0, cpu=20.0, gpu=10.0, rss=500.0, total=None, gfx=None, threads=40,
-             sys_cpu=10.0, **sysd):
+             sys_cpu=10.0, parts=None, **sysd):
         for _ in range(n):
             self.t += 1
             sys_ = {"cpu": sys_cpu, "ncpu": 8, "swap": 0, "gpu_device": gpu, "thermal": "nominal", "pressure": "normal",
@@ -39,6 +41,7 @@ class Sim:
                 hb["mem_total"] = total * MB
             if gfx is not None:
                 hb["mem_gfx"] = gfx * MB
+            hb.update(parts or {})
             self.feed("game", "heartbeat", **hb)
             self.issues += self.engine.tick(self.t, self.launch)
         return self
@@ -240,6 +243,20 @@ def test_r01_memory_growth_and_r03_threads(repo_rules, repo_perf):
         s.step(1, rss=500 + n * 40 / 300 + (300 if n % 60 < 10 else 0))
     issues = [i for i in s.issues if i.rule_id == "R-01"]
     assert len(issues) == 1 and "下がらずに増え続けて" in issues[0].detail
+    assert "種類ごと" not in issues[0].detail  # パッケージが内訳を出さなければ書かない
+
+
+def test_r01_tells_which_kind_of_memory_grew(repo_rules, repo_perf):
+    """development build のパッケージが出す種類ごとのメモリと数から、増え続けた区間で何が増えたかを書く。"""
+    s = Sim(repo_rules, repo_perf).step(30)
+    for n in range(3900):
+        parts = {"mem_tex": (100 + n * 30 / 300) * MB, "n_tex": 500 + n // 30, "mem_mesh": 20 * MB,
+                 "mem_audio": (10 + (50 if n % 60 < 10 else 0)) * MB}
+        s.step(1, rss=500 + n * 40 / 300 + (300 if n % 60 < 10 else 0), parts=parts)
+    issues = [i for i in s.issues if i.rule_id == "R-01"]
+    assert len(issues) == 1
+    assert "同じ区間の種類ごとの下限の増え方: テクスチャ +330MB、テクスチャの数 +109" in issues[0].detail
+    assert issues[0].evidence["parts"]["mem_tex"] == pytest.approx(330, abs=0.5)
 
 
 def test_r01_memory_that_is_released_is_not_reported(repo_rules, repo_perf):
