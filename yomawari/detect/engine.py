@@ -1590,13 +1590,17 @@ class LocaleTextDetector(Detector):
 
 
 class UniformScreenDetector(Detector):
-    """V-01: 画面が黒・単色で、文字も何も描かれないまま min_sec 以上続いた（ハーネスが撮った frame の uniform と ink で見る）。"""
+    """V-01: 画面が黒・単色で、文字も何も描かれないまま min_sec 以上続いた（ハーネスが撮った frame の uniform と ink で見る）。
+
+    単色でも、色が単色の始まりから color_step より変わった frame からは数え直す（暗転の演出のあとに、幕間へ移る白い幕が
+    かかり始めた灰色の 1 枚を、ゲームが幕を開いたと知らせる前に撮り、別の色まで続けて数えた）。"""
 
     def __init__(self, rule: Rule) -> None:
         super().__init__(rule)
         self.min_sec = float(rule.param("min_sec"))
         self.share = float(rule.param("uniform_share"))
         self.ink = float(rule.param("ink_share"))
+        self.color_step = int(rule.param("color_step"))
         self.ignore = [str(p) for p in rule.param("ignore_lines")]
         self.reset_launch()
 
@@ -1610,7 +1614,7 @@ class UniformScreenDetector(Detector):
         self.away = False  # ウィンドウが前面にない・見えない、画面のロック・消灯中
         self.line: str | None = None
         self.scene: str | None = None
-        self.since: tuple[float, str] | None = None  # 単色が始まった frame
+        self.since: tuple[float, str, list[int]] | None = None  # 単色が始まった frame（時刻・wall・色）
         self.fired: set[str] = set()
 
     def _place(self) -> str:
@@ -1666,14 +1670,15 @@ class UniformScreenDetector(Detector):
                 or self.transitions or self.covers or self.loading or self.away or self._ignored()):
             self.since = None
             return []
-        if self.since is None:
-            self.since = (ev.t, ev.wall)
+        color = [int(c) for c in d.get("color") or [0, 0, 0]]
+        if self.since is None or max(abs(a - b) for a, b in zip(color, self.since[2])) > self.color_step:
+            self.since = (ev.t, ev.wall, color)
             return []
         place = self._place()
         if ev.t - self.since[0] < self.min_sec or place in self.fired:
             return []
         self.fired.add(place)
-        color = d.get("color") or [0, 0, 0]
+        color = self.since[2]
         what = "黒" if max(color) <= 16 else "単色（#{:02x}{:02x}{:02x}）".format(*color)
         sec = ev.t - self.since[0]
         where = f"`{self.line}`" if self.line else (f"scene `{self.scene}`" if self.scene else "場所の分からないところ")
