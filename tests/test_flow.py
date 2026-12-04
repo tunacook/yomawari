@@ -2107,3 +2107,106 @@ steps = [
     assert run.flow.active is not None and run.flow.active.name == "思い出を読む"
     goal = next(op for op in ops.values() if op.goal is not None)
     assert goal.target.label == "AlbumUI/AlbumSlot (Clone)#2"
+
+
+READING = """
+[[flow]]
+name = "思い出を読む"
+start = { screen = "AlbumUI", by = "harness" }
+steps = [
+  { screen = "AlbumUI", press = "AlbumSlot*", note = "思い出を選ぶ" },
+  { scene = "episodes/*", advance = true, note = "最後まで読む" },
+]
+answers = [
+  { at = ["ending/bad:1.0", "ending/bad:9.0"], pick = ["No.002*"], note = "輪を抜けるのに読む 1" },
+  { at = ["ending/bad:1.0", "ending/bad:9.0"], pick = ["No.003*"], note = "輪を抜けるのに読む 2" },
+]
+"""
+MENU = [{"name": "ToAlbum", "rect": [0.1, 0.1, 0.3, 0.2]}, {"name": "ToSave", "rect": [0.1, 0.3, 0.3, 0.4]}]
+
+
+def test_reading_answers_are_read_one_by_one_while_in_the_loop():
+    # 条件を満たすまで自動でバッドエンドに戻すゲーム: プロファイルに書いた、輪を抜けるのに読む思い出を、ハーネスが開いた
+    # 一覧から 1 つずつ読みに行く（同じバッドエンドを 98 分くり返し、読む必要のある思い出を最後まで読まなかった）
+    s, st, run, _ = _session({"wrong_answer_prob": 1.0})
+    run.flow = FlowTracker(parse_flows(tomllib.loads(READING)["flow"]))
+    run.intent = "explore"  # 輪に入って「画面を見て回る」にしたあと
+    click, k = FUZZ_DEFAULTS["weights"]["click"], FUZZ_DEFAULTS["read_answer_factor"]
+
+    def reading_weights():
+        cands = normal_candidates(st, Guard({}), s.cfg["weights"], False)
+        return {op.label: op.weight for op in s._apply_reading(s._apply_flow(cands, 0.0))}
+
+    # 一覧の開き方を覚えていなければ、何もしない
+    _line(s, st, "ending/bad:9.0", "なんだったっけ。")
+    _feed(st, "menu", name="MenuUI", modal=True, buttons=MENU)
+    assert reading_weights()["click MenuUI/ToAlbum"] == click
+    # 前にハーネスが一覧を開いた操作の並びを覚えていれば、それを押しにいく
+    run.experience.screen_routes["AlbumUI"] = ["right_click", "MenuUI/ToAlbum"]
+    w = reading_weights()
+    assert w["click MenuUI/ToAlbum"] == click * k and w["click MenuUI/ToSave"] == click
+    # 直近の本文の行が at に当たらなければ、読みに行かない
+    _line(s, st, "main/s1:1.0", "a")
+    s.cfg["ai_context_lines"] = 1
+    assert reading_weights()["click MenuUI/ToAlbum"] == click
+    _line(s, st, "ending/bad:1.0", "……")
+
+    # 一覧を開いた: まだ読んでいない正解の思い出を選ぶ（わざと外れを選ばない）
+    slots = [{"name": "AlbumSlot (Clone)", "rect": [0.1 + 0.2 * i, 0.3, 0.25 + 0.2 * i, 0.5]} for i in range(3)]
+    _feed(st, "menu_close", name="MenuUI")
+    _feed(st, "menu", name="AlbumUI", modal=True, buttons=slots)
+    run.opened_by["AlbumUI"] = "MenuUI/ToAlbum"
+    st.set_read_text({SLOT: "No.001 教室", f"{SLOT}#1": "No.002 屋上", f"{SLOT}#2": "No.003 公園"})
+    w = reading_weights()
+    assert run.flow.active is not None and run.wrong_left.get(run.flow.ctx, 0) == 0
+    goal = [o for o in (f"click {SLOT}#1", f"click {SLOT}#2") if w[o] == click * FUZZ_DEFAULTS["flow_factor"]]
+    assert len(goal) == 1 and w[f"click {SLOT}"] < click  # 目標はどちらかの正解の思い出（外れの思い出は選ばない）
+
+    # No.002 を最後まで読んだ: 読んだものとして覚え、次は No.003 だけを選ぶ
+    run.flow.pressed(f"{SLOT}#1", "AlbumSlot (Clone)", True)
+    _feed(st, "menu_close", name="AlbumUI")
+    _feed(st, "scene", name="episodes/m2")
+    reading_weights()
+    _feed(st, "scene", name="ending/bad")
+    reading_weights()
+    assert [a.note for a in run.answers_read] == ["輪を抜けるのに読む 1"]
+    assert any("輪を抜けるのに読む 1" in n and "最後まで読んだ" in n for n in run.notes)
+    _feed(st, "menu", name="AlbumUI", modal=True, buttons=slots)
+    run.opened_by["AlbumUI"] = "MenuUI/ToAlbum"
+    w = reading_weights()
+    assert w[f"click {SLOT}#2"] == click * FUZZ_DEFAULTS["flow_factor"] and w[f"click {SLOT}#1"] < click
+
+    # どちらも読んだら、もう読みに行かない（「画面を見て回る」のあいだは流れにも沿わない）
+    run.answers_read |= set(run.flow.flows[0].answers)
+    _feed(st, "menu_close", name="AlbumUI")
+    run.flow.active = None
+    _feed(st, "menu", name="MenuUI", modal=True, buttons=MENU)
+    assert s._reading_due() is None and reading_weights()["click MenuUI/ToAlbum"] == click
+
+
+def test_harness_opening_a_reading_start_screen_remembers_the_route(tmp_path):
+    # ハーネスが開いた画面で始まる流れの始まりの画面を開いたら、その開き方を経験に覚える（読みに行くときに押しにいく）
+    import asyncio
+
+    from yomawari.fuzz.experience import Experience
+    from yomawari.fuzz.ops import Op
+
+    s, st, run, _ = _session()
+    run.flow = FlowTracker(parse_flows(tomllib.loads(READING)["flow"]))
+    run.experience = Experience(tmp_path / "exp.json")
+
+    async def open_menu(op):
+        _feed(st, "menu", name="MenuUI", modal=True, buttons=MENU)
+        return True
+
+    s._do = open_menu
+    asyncio.run(s._normal(Op("right_click"), "reading", False))
+
+    async def open_album(op):
+        _feed(st, "menu", name="AlbumUI", modal=True, buttons=LIST)
+        return True
+
+    s._do = open_album
+    target = {t.label: t for t in st.targets()}["MenuUI/ToAlbum"]
+    asyncio.run(s._normal(Op("click", target), "modal:MenuUI", False))
+    assert run.experience.screen_routes == {"AlbumUI": ["right_click", "MenuUI/ToAlbum"]}

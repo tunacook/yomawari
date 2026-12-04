@@ -251,3 +251,14 @@ def test_choice_that_comes_back_to_the_same_choice_is_a_detour():
     pick("話す")
     offer()
     assert run.experience.ops["choices"][label]["rewind"] == 1
+
+
+def test_screen_routes_are_saved_and_loaded(tmp_path):
+    # ハーネスが開いた画面で始まる流れの、始まりの画面までの開き方（読みに行くときに使う）。開き方の分からないものは覚えない
+    path = tmp_path / "_experience" / "Game.json"
+    exp = Experience(path)
+    exp.screen_opened("AlbumUI", ["right_click", "MenuUI/ToAlbum"])
+    exp.screen_opened("AlbumUI", [])
+    exp.save()
+    assert json.loads(path.read_text(encoding="utf-8"))["screens"] == {"routes": {"AlbumUI": ["right_click", "MenuUI/ToAlbum"]}}
+    assert Experience(path).screen_routes == {"AlbumUI": ["right_click", "MenuUI/ToAlbum"]}

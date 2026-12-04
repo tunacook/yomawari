@@ -25,6 +25,9 @@ runs/_experience/<ゲーム>.json の "progress" に足し合わせる。random 
 押すと設定（settings）の値だけが変わったボタンと、変わった設定・押したあとの値、その画面までの開き方も "settings" に覚え、
 次のランで設定を変えに行くのに使う（DESIGN.md §9「設定を変えに行く」）。開き方は、入り口（タイトル画面から・
 プレイ中のメニューから）ごとに別のものとして、いくつか覚える。
+
+ハーネスが開いた画面で始まるゲームの流れ（思い出を読むなど）の、始まりの画面までの開き方も "screens" に覚え、
+プロファイルに書いた読みに行くもの（正解）が残っているときに、その画面を開きに行くのに使う（DESIGN.md §9「ゲームの流れ」）。
 """
 
 from __future__ import annotations
@@ -66,6 +69,8 @@ class Experience:
         self.setting_buttons: dict[str, dict[str, Any]] = {}
         # 設定を変えるボタンのある画面（menu）→ その画面を開いたボタンの並び（外側の画面から順に）。入り口ごとに1つ
         self.setting_routes: dict[str, list[list[str]]] = {}
+        # ハーネスが開いた画面で始まる流れの、始まりの画面（menu）→ その画面を開いた操作の並び（外側の画面から順に）
+        self.screen_routes: dict[str, list[str]] = {}
         # ゲームが自分でロードしたセーブ（セーブの画面で選ばずにロードが始まった）の名前。セーブの画面のスロットに残らない
         self.internal_saves: set[str] = set()
         if path is not None and path.exists():
@@ -101,6 +106,9 @@ class Experience:
                 for route in routes if isinstance(routes, list) else []:
                     if isinstance(route, list) and route and all(isinstance(x, str) for x in route):
                         self.setting_routes.setdefault(str(menu), []).append(list(route))
+        for menu, route in ((doc.get("screens") or {}).get("routes") or {}).items():
+            if isinstance(route, list) and route and all(isinstance(x, str) for x in route):
+                self.screen_routes[str(menu)] = list(route)
         for slot in doc.get("internal_saves") or []:
             if isinstance(slot, str):
                 self.internal_saves.add(slot)
@@ -114,7 +122,7 @@ class Experience:
                         self._loaded.add((key, label))
 
     def save(self) -> None:
-        """ほかの記録（roles など）は残して、"progress" と "flow_wrong"・"flow_right"・"locale"・"settings"・"internal_saves" だけを
+        """ほかの記録（roles など）は残して、"progress" と "flow_wrong"・"flow_right"・"locale"・"settings"・"screens"・"internal_saves" だけを
         書き換える。"""
         if self.path is None:
             return
@@ -136,6 +144,8 @@ class Experience:
         if self.setting_buttons or self.setting_routes:
             doc["settings"] = {"buttons": dict(sorted(self.setting_buttons.items())),
                                "routes": dict(sorted(self.setting_routes.items()))}
+        if self.screen_routes:
+            doc["screens"] = {"routes": dict(sorted(self.screen_routes.items()))}
         if self.internal_saves:
             doc["internal_saves"] = sorted(self.internal_saves)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -155,6 +165,11 @@ class Experience:
         menu = label.split("/", 1)[0]
         if route or menu not in self.locale_routes:
             self.locale_routes[menu] = list(route)
+
+    def screen_opened(self, menu: str, route: list[str]) -> None:
+        """ハーネスが画面（menu）を開いた。route はその画面を開いた操作の並び。新しいほうを覚える。"""
+        if route:
+            self.screen_routes[menu] = list(route)
 
     def setting_changed(self, label: str, effect: dict[str, Any], route: list[str]) -> None:
         """ボタン（label）を押して、設定の値だけが変わった。effect は変わった設定と押したあとの値。route はその画面を

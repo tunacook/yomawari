@@ -310,6 +310,8 @@ class FuzzRun:
     # 質問 → 補う幅（answer_at_shift）より遠くで本文が at_text に当たった正解の説明。使わなかったが、レポートで分かるようにする
     ctx_far: dict[Any, list[str]] = field(default_factory=dict)
     wrong_left: dict[Any, int] = field(default_factory=dict)  # 質問 → この流れでまだわざと答える外れの数
+    # ハーネスが開いた画面で始まる流れ（思い出を読むなど）で、最後まで読んだプロファイルの正解（読みに行くもの）。読み直さない
+    answers_read: set[Answer] = field(default_factory=set)
     # (質問, ここまでに選んだものの並び) → その選ぶ手順で見えていた、正解に沿う候補。あとの手順で、正解から外れたものを
     # 選んだかを見る（_off_answer）
     answer_seen: dict[tuple[Any, tuple[str, ...]], set[str]] = field(default_factory=dict)
@@ -999,6 +1001,7 @@ class FuzzSession:
         cands = self._apply_save_first(cands)
         cands = self._apply_flow(cands, now)
         cands = self._apply_locale(cands)
+        cands = self._apply_reading(cands)
         cands = self._apply_tour(cands)
         cands = self.run.volume_hold.apply(cands, self.run.experience.setting_buttons, now)
         cands = self._one_mover(cands)
@@ -1163,7 +1166,9 @@ class FuzzSession:
         self._flow_press = ()
         if run.rest_until is not None and now >= run.rest_until:
             self._back_to_question()
-        if not tracker.flows or not cfg["use_flow"] or run.intent == "explore":
+        if not tracker.flows or not cfg["use_flow"] or (run.intent == "explore" and self._reading_due() is None):
+            # 「画面を見て回る」のあいだは流れに沿わない。ただし、読みに行くもの（プロファイルの正解）が残っていれば沿う
+            # （輪に入って「画面を見て回る」にしたあと、輪を抜けるのに読む思い出を選べなかった）
             return cands
         before = (tracker.active.name if tracker.active else None, tracker.index)
         step = tracker.update(self.state, run.opened_by, now, float(cfg["flow_idle_sec"]),
@@ -1174,6 +1179,9 @@ class FuzzSession:
         if step is not None and self._step_button_missing(step):
             tracker.no_button()
             step, after = None, (None, tracker.index)
+        for ctx, path in tracker.read_done:
+            self._read_answered(ctx, path)
+        tracker.read_done.clear()
         timed_out = tracker.charge(now, float(cfg["flow_question_max_sec"]), float(cfg["flow_idle_sec"]))
         if timed_out:
             step, after = None, (None, tracker.index)
@@ -1430,6 +1438,63 @@ class FuzzSession:
             out.append(op)
         return out
 
+    def _reading_due(self) -> tuple[Any, list[Answer]] | None:
+        """ハーネスが開いた画面で始まる流れ（思い出を読むなど）のうち、直近の本文の行がプロファイルの正解の at に当たり、
+        まだ最後まで読んでいない正解（読みに行くもの）が残っているもの。(流れ, 残っている正解)。なければ None。
+
+        条件を満たすまで自動でバッドエンドに戻すゲームでは、人はバッドエンドの手がかりを見て、読むものを読みに行く。
+        正解をプロファイルに書けば、ハーネスも読みに行く（同じバッドエンドを 98 分くり返し、そのあいだに読みに行った
+        思い出は 7 つだけで、読む必要のある思い出を最後まで読まなかった）。"""
+        run, cfg = self.run, self.cfg
+        if cfg["answer_source"] != "profile" or self._locale_off() or float(cfg["read_answer_factor"]) <= 1.0:
+            return None
+        ids = list(run.line_ids)[-int(cfg["ai_context_lines"]):]
+        for flow in run.flow.flows:
+            if flow.start.by != "harness" or flow.start.screen is None or not flow.answers:
+                continue
+            hit, _, _ = _nearest_answers(flow.answers, ids, run.line_texts, int(cfg["answer_at_shift"]))
+            left = [a for a in hit if a.pick and a not in run.answers_read]
+            if left:
+                return flow, left
+        return None
+
+    def _apply_reading(self, cands: list[Op]) -> list[Op]:
+        """読みに行くもの（_reading_due）が残っていて、その流れの始まりの画面が出ていなければ、その画面を開く操作
+        （ハーネスが前にその画面を開いた操作の並び。経験に覚える）の重みに read_answer_factor を掛ける。"""
+        run = self.run
+        if run.burst is not None or run.flow.active is not None or not self.cfg["use_flow"]:
+            return cands
+        due = self._reading_due()
+        if due is None:
+            return cands
+        screen = due[0].start.screen
+        route = set(run.experience.screen_routes.get(screen, ()))
+        if not route or screen in self.state.menus:
+            return cands
+        f = float(self.cfg["read_answer_factor"])
+        out = []
+        for op in cands:
+            t = op.target
+            if (t is not None and t.kind == "button" and t.label in route) or (t is None and op.label in route):
+                op = dataclasses.replace(op, novelty=False, by="reading").scaled("reading", f)
+            out.append(op)
+        return out
+
+    def _read_answered(self, ctx: Any, path: tuple[str, ...]) -> None:
+        """ハーネスが開いた画面で始まる流れを最後まで進めた（思い出を最後まで読んだ）。選んだものが当たるプロファイルの
+        正解（読みに行くもの）を、読んだものとして覚える。"""
+        run = self.run
+        flow = next((f for f in run.flow.flows if f.name == ctx[0]), None)
+        if flow is None or flow.start.by != "harness":
+            return
+        for a in run.ctx_answers.get(ctx, ()):
+            if (a.pick and a not in run.answers_read and len(path) >= len(a.pick)
+                    and all(self._picked(path[k], a.pick[k]) for k in range(len(a.pick)))):
+                run.answers_read.add(a)
+                shown = " → ".join(self._text_of(p) or p for p in path)
+                run.notes.append(f"流れ「{ctx[0]}」で、プロファイルの正解{f'（{a.note}）' if a.note else ''}の {shown} を最後まで"
+                                 f"読んだ（起動 #{self.launch}）")
+
     def _read_before(self, t: Target | None) -> bool:
         return t is not None and t.kind == "button" and self.run.flow.read_before(t.label, t.name, t.text)
 
@@ -1574,7 +1639,8 @@ class FuzzSession:
                             f"（プロファイルの at を直すか、answer_at_shift を広げる）")
                     if note not in run.notes:
                         run.notes.append(note)
-        if ctx not in run.wrong_left and not self._locale_off() and (self._profile_answers() or run.flow.known_right()):
+        if (ctx not in run.wrong_left and not self._locale_off() and flow.start.by != "harness"
+                and (self._profile_answers() or run.flow.known_right())):
             prob = float(cfg["wrong_answer_prob"])
             run.wrong_left[ctx] = int(cfg["wrong_answers_per_question"]) if prob > 0 and run.rng.random() < prob else 0
 
@@ -1582,7 +1648,12 @@ class FuzzSession:
         """いまの質問の、プロファイルの正解（answer_source が profile のときだけ）。"""
         if self.cfg["answer_source"] != "profile" or self._locale_off():
             return ()  # 違う言語のあいだは、プロファイルの文字と照らし合わせられない
-        return self.run.ctx_answers.get(self.run.flow.ctx, ())
+        answers = self.run.ctx_answers.get(self.run.flow.ctx, ())
+        flow = self.run.flow.active
+        if flow is not None and flow.start.by == "harness":
+            # ハーネスが開いた画面で始まる流れ（思い出を読む）の正解は、読みに行くもの。最後まで読んだものは選び直さない
+            answers = tuple(a for a in answers if a not in self.run.answers_read)
+        return answers
 
     def _text_of(self, o: str) -> str | None:
         """選んだもの（ボタンの label・選択肢の本文）の画面に見える文字。"""
@@ -3007,6 +3078,9 @@ class FuzzSession:
                     self.run.opened_by[name] = op.target.label
                     self.run.opened_press[name] = press
                     self.run.blind_tries.pop(name, None)
+                    if any(f.start.by == "harness" and f.start.screen == name for f in self.run.flow.flows):
+                        # ハーネスが開いた画面で始まる流れの始まりの画面: 開き方を覚え、読みに行くときに使う（_apply_reading）
+                        self.run.experience.screen_opened(name, self._route(name))
         if responded and op.target is None and op.kind in OPENER_KINDS and op.group not in ("move", "list", "search"):
             # 右クリック・キーで開いた画面（右クリックメニューなど）。設定・言語の画面の開き方の最初の一歩にする
             for name in self.state.screens()[1] - screens_before[1]:
