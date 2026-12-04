@@ -257,6 +257,13 @@ def test_r01_tells_which_kind_of_memory_grew(repo_rules, repo_perf):
     assert len(issues) == 1
     assert "同じ区間の種類ごとの下限の増え方: テクスチャ +330MB、テクスチャの数 +109" in issues[0].detail
     assert issues[0].evidence["parts"]["mem_tex"] == pytest.approx(330, abs=0.5)
+    # 製品版のビルドでは音声（0 のまま）しか読めない。何も増えなかったとは書かない
+    s = Sim(repo_rules, repo_perf).step(30)
+    for n in range(3900):
+        s.step(1, rss=500 + n * 40 / 300 + (300 if n % 60 < 10 else 0), parts={"mem_audio": 0})
+    issues = [i for i in s.issues if i.rule_id == "R-01"]
+    assert len(issues) == 1 and "development build でだけ読めるので、このビルドでは分からない" in issues[0].detail
+    assert "ほとんど変わらなかった" not in issues[0].detail
 
 
 def test_r01_memory_that_is_released_is_not_reported(repo_rules, repo_perf):

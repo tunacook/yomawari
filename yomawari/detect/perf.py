@@ -49,6 +49,7 @@ METRIC_JA = {"fps": "FPS", "cpu": "CPU", "gpu": "GPU", **MEM_JA}
 PART_MEM = {"mem_tex": "テクスチャ", "mem_mesh": "メッシュ", "mem_mat": "マテリアル", "mem_audio": "音声"}
 PART_COUNT = {"n_tex": "テクスチャ", "n_mesh": "メッシュ", "n_mat": "マテリアル", "n_asset": "アセット",
               "n_go": "GameObject", "n_obj": "オブジェクト"}
+RELEASE_PARTS = frozenset({"mem_audio"})  # 製品版のビルドでも読める種類
 
 
 @dataclass
@@ -1086,6 +1087,9 @@ def _parts_growth(first: list[Sample], last: list[Sample]) -> tuple[str, dict[st
             diff[k] = round(b - a, 1)
     if not diff:
         return "", {}
+    if not set(diff) - RELEASE_PARTS:
+        # 製品版のビルドで読めるのは音声だけ（0 のまま）なので、「どれも変わらなかった」と書くと誤解させる
+        return "。種類ごとの内訳は development build でだけ読めるので、このビルドでは分からない", diff
     mems = sorted((k for k in PART_MEM if abs(diff.get(k, 0)) >= 1), key=lambda k: -diff[k])
     words = [f"{PART_MEM[k]} {diff[k]:+.0f}MB" for k in mems]
     words += [f"{PART_COUNT[k]}の数 {diff[k]:+.0f}" for k in PART_COUNT if diff.get(k)]
