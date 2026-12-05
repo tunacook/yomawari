@@ -324,6 +324,8 @@ class FlowTracker:
         self.path: list[str] = []
         self.options: dict[tuple[Ctx, Path], set[str]] = {}  # 選んだものの並び → 次の手順で選べたもの
         self.leaves: set[tuple[Ctx, Path]] = set()  # 最後まで進めた組み合わせ
+        # 最後の手順（本文を最後まで読むなど）の条件から外れて最後まで進めた (質問, 選んだものの並び)。ループが受け取って空にする
+        self.read_done: list[tuple[Ctx, Path]] = []
         # (手順の中身, 選んだものの並び) で済ませた once の手順。流れの名前は入れない（同じ手順なら、どの流れで済ませても、
         # 流れの外で済ませても同じ。質問の流れで読んだ思い出を、「思い出を読む」の流れや流れの外で
         # また読んだ）
@@ -536,6 +538,8 @@ class FlowTracker:
         last = flow.steps[-1]
         if self.index == len(flow.steps) - 1 and not last.targets and last.choose is None and last.when.screen is None:
             # 最後の手順（本文を最後まで読むなど）の条件から外れた。押して終える手順がないので、ここで最後まで進めたとする
+            if self.ctx is not None:
+                self.read_done.append((self.ctx, tuple(self.path)))
             self._complete("最後の手順の条件から外れた")
             return None
         # いまの手順より前の手順の画面に戻った（言葉の一覧から要約へ戻った、要約を閉じて思い出の一覧へ戻った）。
