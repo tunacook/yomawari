@@ -166,6 +166,11 @@ class SettingsTour:
         want = {label for label, eff in buttons.items() if self.target in eff}
         if self.target in GUARDED_KEYS:
             want |= {label for label in guarded if label not in buttons}  # 何を変えるかまだ覚えていない
+        # 開いている画面に出ていないボタン（台帳に残っている、前のビルドの画面にあったものなど）は選ばない。何を変えるか
+        # 分からないボタンとして先に選ばれ、出ているボタンを押さなかった（画面モードを変えに行き、何も押さないまま
+        # 時間切れを 16 回くり返した）
+        present = {op.target.label for op in cands if op.target is not None}
+        want = {label for label in want if _menu(label) not in menus or label in present}
         if self.restoring:
             # 元の値にすると覚えたボタン。覚えていなければ、まだ押していないボタンを試す
             back = self.base.get(self.target)

@@ -492,3 +492,23 @@ def test_tour_avoids_buttons_that_change_other_settings():
     # 目標の設定だけを変えるボタンがなければ、まとめて変えるボタンも押す
     del exp.setting_buttons["SettingsUI/Option_a"]
     assert _weights(st, s)["SettingsUI/Option_b"] == 20.0
+
+
+def test_tour_ignores_guarded_buttons_that_are_not_on_the_open_screen():
+    """台帳に残っている、いまの画面に出ていないボタン（前のビルドの画面にあったもの）は、変えに行く候補にしない。
+    何を変えるか分からないボタンとして先に選ばれ、出ているボタン（ほかの設定も変わるので後回し）を押さなかった
+    （画面モードを変えに行き、何も押さないまま 300 秒たつのを 16 回くり返した）。"""
+    from yomawari.fuzz.roles import RoleEntry
+
+    st, run, s = _locale_session("ja-JP", _WINDOW)
+    st.feed(Event("game", "settings", {**_SETTINGS, "resolution": "1280x720", "screen_mode": "Windowed"}, 0))
+    for name in ("Option_small", "Option_large", "OldDropdown"):
+        run.guard.book.entries[f"SettingsUI/{name}"] = RoleEntry("system_setting", "confirmed", "画面が変わった")
+    run.experience.setting_buttons.update({
+        "SettingsUI/Option_small": {"resolution": "1600x900"},
+        "SettingsUI/Option_large": {"screen_mode": "FullScreenWindow", "resolution": "3024x1964"}})
+    run.tour = SettingsTour(interval=1, timeout=50, factor=20, next_t=0.0, offered=frozenset({"screen_mode"}))
+    s._step_tour(0.0)
+    assert run.tour.target == "screen_mode"
+    ops = {op.target.label: op.by for op in s._apply_tour([]) if op.target is not None}
+    assert ops == {"SettingsUI/Option_large": "settings"}
