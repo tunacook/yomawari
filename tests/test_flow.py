@@ -1249,6 +1249,28 @@ def test_right_answer_is_learned_and_unexpected_progress_is_noted():
     assert any("このランで新しく正解と分かったのは 1 通り" in n for n in notes)
 
 
+def test_wrong_answer_that_proceeds_is_not_learned_as_right_nor_noted():
+    # 外れても同じ質問に戻らずに進む質問（プロファイルの正解の wrong_proceeds）。わざと答えた外れが先へ進んでも、
+    # 正解と覚えず、ハーネスの記録にも書かない
+    s, st, run, _ = _session({"ai_context_lines": 3, "wrong_answer_prob": 1.0})
+    profile = ANSWER_PROFILE.replace('note = "いいえが正解" }', 'note = "いいえが正解", wrong_proceeds = true }')
+    assert profile != ANSWER_PROFILE
+    run.flow = FlowTracker(parse_flows(tomllib.loads(profile)["flow"]))
+    _ask_yes_no(s, st)
+    _weights(s, st)
+    _choose(s, run, "はい", "a")
+    _feed(st, "choices_done")
+    for n in range(FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"main/s2:{n}", "つづき")
+    _feed(st, "choices", items=YES_NO)
+    _weights(s, st)
+    assert run.flow.ctx == ("選択肢で答える", "main/s2:6")
+    assert (("選択肢で答える", "main/s1:10"), ("はい",)) not in run.flow.right
+    assert not any("外れのはずの答え" in n for n in run.flow.summary())
+    with pytest.raises(ConfigError):
+        parse_flows(tomllib.loads(ANSWER_PROFILE.replace('note = "いいえが正解" }', 'wrong_proceeds = "yes" }'))["flow"])
+
+
 def test_answer_is_not_judged_after_returning_to_title():
     # 答えのあとタイトルに戻った（バッドエンドなど）なら、当たり外れは分からないので覚えない
     s, st, run = _answer_session({"wrong_answer_prob": 0.0})

@@ -163,7 +163,7 @@ def _names(raw: Any, where: str) -> tuple[str, ...]:
     return tuple(raw)
 
 
-ANSWER_KEYS = ("at", "at_text", "pick", "press", "note")
+ANSWER_KEYS = ("at", "at_text", "pick", "press", "note", "wrong_proceeds")
 
 
 @dataclass(frozen=True)
@@ -179,6 +179,9 @@ class Answer:
     at_text: at の行の本文（話し手の名前を除く。タグと空白は比べない。ワイルドカード可）。at が配列なら、同じ数の配列で
         at の順に書く。書いておくと、ゲームが出した at の行の本文と比べ、違えばその正解を使わない（スクリプトを直して
         行番号がずれ、at が別の行を指していても、別の質問の正解で答え続けないため）。
+    wrong_proceeds: 外れても同じ質問に戻らずに先へ進む質問（外れを数えて、あとで分かれるものなど）。同じ質問の正解の
+        どれかに書けばよい。同じ質問に戻らなかったことを、正解だった証としない（外れを正解と覚えず、わざと答えた外れが
+        先へ進んでも、ハーネスの記録に書かない）。
     """
 
     at: tuple[str, ...]
@@ -186,6 +189,7 @@ class Answer:
     note: str = ""
     press: str = ""
     at_text: tuple[str, ...] = ()
+    wrong_proceeds: bool = False
 
 
 def _is_spelling(x: Any) -> bool:
@@ -222,6 +226,9 @@ def _answers(raw: Any, where: str) -> tuple[Answer, ...]:
                         or not all(isinstance(x, str) and x for x in at_text)):
             raise ConfigError(f"{aw}.at_text に、at の行の本文を at と同じ数だけ書いてください（at が配列なら、同じ順の配列）")
         at_text = tuple(at_text)
+        proceeds = a.get("wrong_proceeds", False)
+        if not isinstance(proceeds, bool):
+            raise ConfigError(f"{aw}.wrong_proceeds は true か false にしてください")
         pick, press = a.get("pick"), a.get("press")
         if (pick is None) == (press is None):
             raise ConfigError(
@@ -230,7 +237,7 @@ def _answers(raw: Any, where: str) -> tuple[Answer, ...]:
         if press is not None:
             if not isinstance(press, str) or not press:
                 raise ConfigError(f"{aw}.press に、選ぶ代わりに押すボタンの名前を書いてください（例: \"ListUI/CloseButton\"）")
-            out.append(Answer(tuple(at), (), str(a.get("note", "")), press, at_text))
+            out.append(Answer(tuple(at), (), str(a.get("note", "")), press, at_text, proceeds))
             continue
         if not isinstance(pick, list) or not pick or not all(_is_spelling(x) for x in pick):
             raise ConfigError(
@@ -238,7 +245,7 @@ def _answers(raw: Any, where: str) -> tuple[Answer, ...]:
                 "（例: [\"No.030*\", \"屋上\"]。書き方がいくつもあれば [[\"No.030*\", \"題名\"], \"屋上\"]）"
             )
         out.append(Answer(tuple(at), tuple(tuple(x) if isinstance(x, list) else x for x in pick), str(a.get("note", "")),
-                          at_text=at_text))
+                          at_text=at_text, wrong_proceeds=proceeds))
     return tuple(out)
 
 
@@ -342,6 +349,8 @@ class FlowTracker:
         # 進め方の経験と共有し、ランをまたいで覚える（DESIGN.md §9「答えの選び方」）
         self.right: set[tuple[Ctx, Path]] = set()
         self.right_loaded = 0
+        # 外れても同じ質問に戻らずに進む質問（プロファイルの正解の wrong_proceeds）。戻らなかったことを正解の証としない
+        self.proceeds: set[Ctx] = set()
         self.judged: list[tuple[tuple[Ctx, Path], bool]] = []  # 答えの当たり外れが分かったもの（ループが読んで消す）
         self.deliberate_wrong = 0  # 正解が分かっている質問で、わざと外れを答えた回数
         self._loaded_leaves: set[tuple[Ctx, Path]] = set()
@@ -501,7 +510,7 @@ class FlowTracker:
                         # 同じ質問に戻らずに、ゲームが出した別の質問（ゲームが開いた画面・選択肢で始まる流れ）に着いた:
                         # 前の答えは正解だった。ハーネスが開いた画面で始まる流れ（思い出を読み返すなど）は、
                         # 答えのあとに寄り道しただけかもしれないので数えない
-                        if self.last_leaf not in self.wrong:
+                        if self.last_leaf not in self.wrong and self.last_leaf[0] not in self.proceeds:
                             self.right.add(self.last_leaf)
                         self.judged.append((self.last_leaf, True))
                     self.last_leaf = None

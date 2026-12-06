@@ -1633,6 +1633,8 @@ class FuzzSession:
             if hit:
                 # 外れへの返事のあとに同じ質問に戻ったときは、質問の行が直近にないことがあるので、前に当たったものを使う
                 run.ctx_answers[ctx] = hit
+                if any(a.wrong_proceeds for a in hit):
+                    run.flow.proceeds.add(ctx)
             elif not stale and ctx not in run.ctx_answers and cfg["answer_source"] == "profile":
                 far = _far_answers(flow.answers, ids, run.line_texts, int(cfg["answer_at_shift"]))
                 if far:
@@ -1785,7 +1787,7 @@ class FuzzSession:
             self.publish(Event("harness", "judged", {
                 "flow": ctx[0], "question": ctx[1], "picked": [self._text_of(p) or p for p in path], "right": right,
             }, self.launch))
-            if right and (ctx, path) in run.wrong_given:
+            if right and (ctx, path) in run.wrong_given and ctx not in tracker.proceeds:
                 tracker.events.append(
                     f"流れ「{ctx[0]}」の `{ctx[1]}` で、外れのはずの答え（{shown}）のあと、同じ質問に戻らずに先へ進んだ"
                     "（プロファイルの正解が古いか、ゲームの判定の不具合の可能性がある）")
