@@ -483,7 +483,7 @@ def test_tour_avoids_buttons_that_change_other_settings():
     run.tour = SettingsTour(interval=1, timeout=50, factor=20, next_t=0.0)
     exp = run.experience
     exp.setting_buttons = {"SettingsUI/Option_a": {"master_volume": 0.5},
-                           "SettingsUI/Option_b": {"master_volume": 1, "reveal_speed": 0.5, "locale": "ja-JP"}}
+                           "SettingsUI/Option_b": {"master_volume": 0.8, "reveal_speed": 0.5, "locale": "ja-JP"}}
     run.tour.changes.update({"reveal_speed": 1, "locale": 1})
     run.tour.step(0.0, exp.setting_buttons, random.Random(1))
     assert run.tour.target == "master_volume"
@@ -512,3 +512,35 @@ def test_tour_ignores_guarded_buttons_that_are_not_on_the_open_screen():
     assert run.tour.target == "screen_mode"
     ops = {op.target.label: op.by for op in s._apply_tour([]) if op.target is not None}
     assert ops == {"SettingsUI/Option_large": "settings"}
+
+
+def test_tour_does_not_press_the_selected_screen_mode_and_tries_other_screen_buttons():
+    """画面モードを変えに行き、押せば今と違う値になると覚えたボタンがないとき、選ばれているフルスクリーンのボタンは押さない
+    （変わらないまま 1000 回あまり押した）。解像度のボタンは画面モードもウィンドウにするが、ウィンドウのときに押して覚えたので、
+    効き目に画面モードが残っていない。そうしたボタンを押してみる。"""
+    from yomawari.fuzz.roles import RoleEntry
+
+    st, run, s = _locale_session("ja-JP", _WINDOW)
+    st.feed(Event("game", "settings", {**_SETTINGS, "resolution": "3024x1964", "screen_mode": "FullScreenWindow"}, 0))
+    for name in ("Option_small", "Option_large"):
+        run.guard.book.entries[f"SettingsUI/{name}"] = RoleEntry("system_setting", "confirmed", "画面が変わった")
+    run.experience.setting_buttons.update({
+        "SettingsUI/Option_small": {"resolution": "1600x900"},
+        "SettingsUI/Option_large": {"screen_mode": "FullScreenWindow", "resolution": "3024x1964"}})
+    run.tour = SettingsTour(interval=1, timeout=50, factor=20, next_t=0.0, offered=frozenset({"screen_mode"}))
+    s._step_tour(0.0)
+    assert run.tour.target == "screen_mode"
+    ops = {op.target.label: op.by for op in s._apply_tour([]) if op.target is not None}
+    assert ops == {"SettingsUI/Option_small": "settings"}
+    # 押して画面モードが変わったら、元の値（フルスクリーン）に戻しにいく
+    _press(st, s, "SettingsUI/Option_small", resolution="1600x900", screen_mode="Windowed")
+    assert run.tour.restoring
+    ops = {op.target.label: op.by for op in s._apply_tour([]) if op.target is not None}
+    assert ops == {"SettingsUI/Option_large": "settings"}
+    # 試すボタンもなければ、変えに行く設定のためには何も押さない
+    run.tour = SettingsTour(interval=1, timeout=50, factor=20, next_t=0.0, offered=frozenset({"screen_mode"}))
+    st.feed(Event("game", "settings", {**_SETTINGS, "resolution": "3024x1964", "screen_mode": "FullScreenWindow"}, 0))
+    run.experience.setting_buttons["SettingsUI/Option_small"] = {"screen_mode": "FullScreenWindow"}
+    s._step_tour(1.0)
+    assert run.tour.target == "screen_mode"
+    assert all(op.by != "settings" for op in s._apply_tour([]))

@@ -6,7 +6,7 @@
 
 - どのボタンが設定を変えるかは、押して settings の値だけが変わったかで覚えたもの（経験の "settings"）を使う。
   プロファイルには書かない（§9「プロファイルの言語」）
-- 変えに行く設定は、このランで変わった回数がいちばん少ないもの。押せば今と違う値になるボタンを先に押す
+- 変えに行く設定は、このランで変わった回数がいちばん少ないもの。押せば今と違う値になるボタンだけを押す
 - 設定の画面が出ていなければ、その画面を開いた操作の並び（入り口ごとに覚えたもの）を押しにいく。右クリックメニューの
   ように、いちばん外側の画面を右クリック・キーで開いたなら、その操作も押しにいく
 - 画面モード・解像度・画質（GUARDED_KEYS）を変えるボタンは、ガードがイレギュラー操作でだけ押すもの（役割 system_setting）
@@ -177,9 +177,18 @@ class SettingsTour:
             prefer = {label for label in want if label in buttons and buttons[label][self.target] == back} or {
                 label for label in want if label not in buttons} or want
         else:
-            # 押せば今と違う値になるボタンを先に（選ばれている値を押しても変わらない）
+            # 押せば今と違う値になるボタンだけを押す（選ばれている値を押しても変わらない。画面モードを変えに行き、
+            # 選ばれているフルスクリーンのボタンを、変わらないまま 1000 回あまり押した）
             prefer = {label for label in want
-                      if label not in buttons or buttons[label][self.target] != now.get(self.target)} or want
+                      if label not in buttons or buttons[label][self.target] != now.get(self.target)}
+            if not prefer and self.target in GUARDED_KEYS:
+                # 画面の設定のボタンで、この設定を変えると覚えていないもの。覚えた効き目は、押したときに変わった設定だけ
+                # なので、押したときにもうその値だったなら、この設定も変えるボタンでも効き目に残らない（解像度のボタンは
+                # 画面モードもウィンドウにするが、ウィンドウのときに押して覚えたので、解像度しか覚えていなかった）
+                prefer = {label for label in guarded if self.target not in buttons.get(label, {})
+                          and (_menu(label) not in menus or label in present)}
+            if not prefer:
+                return cands
         # ほかの設定もまとめて変えると分かったボタン（リセットなど）は、ほかに押すものがないときだけ
         # （変えに行くたびに音量・言語なども変わり、A-03 などの比べる区間を崩すため）
         prefer = {label for label in prefer
