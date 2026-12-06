@@ -1472,10 +1472,14 @@ class FuzzSession:
         if not route or screen in self.state.menus:
             return cands
         f = float(self.cfg["read_answer_factor"])
+        # 道順の先頭の右クリック・キーは、本文を読んでいる画面から外側の画面を開いた操作。ほかの modal な画面が手前に
+        # 出ているあいだは効かないので、優先しない（バッドエンドの確認のダイアログが開いたまま、右クリックを押し続けた）
+        head = self.state.top_modal() is None
         out = []
         for op in cands:
             t = op.target
-            if (t is not None and t.kind == "button" and t.label in route) or (t is None and op.label in route):
+            if (t is not None and t.kind == "button" and t.label in route) or (
+                    t is None and head and op.label in route):
                 op = dataclasses.replace(op, novelty=False, by="reading").scaled("reading", f)
             out.append(op)
         return out

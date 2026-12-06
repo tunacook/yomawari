@@ -2210,3 +2210,30 @@ def test_harness_opening_a_reading_start_screen_remembers_the_route(tmp_path):
     target = {t.label: t for t in st.targets()}["MenuUI/ToAlbum"]
     asyncio.run(s._normal(Op("click", target), "modal:MenuUI", False))
     assert run.experience.screen_routes == {"AlbumUI": ["right_click", "MenuUI/ToAlbum"]}
+
+
+def test_reading_route_head_is_not_pushed_under_a_modal_dialog():
+    # 道順の先頭の右クリック・キーは、本文を読んでいる画面から外側の画面を開いた操作。ほかの modal な画面が手前に出ている
+    # あいだは効かないので、優先しない（バッドエンドの確認のダイアログが開いたまま、右クリックを 35 分押し続けた）
+    s, st, run, _ = _session()
+    run.flow = FlowTracker(parse_flows(tomllib.loads(READING)["flow"]))
+    run.intent = "explore"
+    run.experience.screen_routes["AlbumUI"] = ["right_click", "MenuUI/ToAlbum"]
+    k = FUZZ_DEFAULTS["read_answer_factor"]
+
+    def right_click():
+        cands = normal_candidates(st, Guard({}), s.cfg["weights"], False)
+        base = next(op.weight for op in cands if op.label == "right_click")
+        return next(op.weight for op in s._apply_reading(cands) if op.label == "right_click") / base
+
+    _line(s, st, "ending/bad:9.0", "なんだったっけ。")
+    assert right_click() == k
+    _feed(st, "menu", name="ConfirmDialog", modal=True,
+          buttons=[{"name": "Yes", "rect": [0.3, 0.5, 0.45, 0.6]}, {"name": "No", "rect": [0.55, 0.5, 0.7, 0.6]}])
+    assert right_click() == 1.0
+    # 道順の途中の画面（右クリックで開いた画面）が手前なら、その画面のボタンは優先する
+    _feed(st, "menu_close", name="ConfirmDialog")
+    _feed(st, "menu", name="MenuUI", modal=True, buttons=MENU)
+    cands = normal_candidates(st, Guard({}), s.cfg["weights"], False)
+    w = {op.label: op.weight for op in s._apply_reading(cands)}
+    assert w["click MenuUI/ToAlbum"] == FUZZ_DEFAULTS["weights"]["click"] * k
