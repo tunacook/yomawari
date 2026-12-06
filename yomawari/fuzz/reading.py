@@ -51,7 +51,8 @@ def text_changed(before: dict[str, str], after: dict[str, str], ratio: float) ->
     """押す前と後に読めた同じボタンの文字のうち、ratio 以上が変わっていたか（空白の違いは数えない）。
 
     ページを送る・タブを切り替えるボタンは、押しても画面の並び（ボタンの名前）は変わらず、スロットの文字だけが
-    入れ替わる。1 つだけ変わったもの（読み取りの揺れ）は、ratio で外す。
+    入れ替わる。1 つだけ変わったもの（読み取りの揺れ）は、ratio で外す。数えるのは、はっきり変わったもの（数字が変わった、
+    または文字の半分以上が違う）だけ。
     画面全体のほか、同じ並び（番号だけ違う名前のボタン。2 つ以上変わったもの）ごとにも比べる。ページのボタン・戻る
     ボタンのように、ページを替えても文字が変わらないボタンが多い画面では、全体の割合では足りないため
     （セーブ画面でページを替えてスロット 9 個の文字が変わったのに、全体の 22 個の半分に届かず
@@ -60,10 +61,11 @@ def text_changed(before: dict[str, str], after: dict[str, str], ratio: float) ->
     if not same:
         return False
     changed = {k for k in same if "".join(before[k].split()) != "".join(after[k].split())}
-    if changed and len(changed) >= ratio * len(same):
-        return True
-    # 並びごとに比べるときは、読み取りの揺れ（「Empty」→「Emptw」など）を数えないよう、はっきり変わったものだけ数える
+    # 読み取りの揺れ（「Empty」→「Emptw」、かぎかっこの向きなど）を数えないよう、はっきり変わったものだけ数える
+    # （一覧の 4 つのボタンのうち 2 つのかぎかっこの読み取りが揺れたのを、押した答えへの反応とみなし、正解を外れと判定した）
     clear = {k for k in changed if _clearly_changed(before[k], after[k])}
+    if clear and len(clear) >= ratio * len(same):
+        return True
     rows: dict[str, list[str]] = {}
     for k in same:
         rows.setdefault(_row(k), []).append(k)

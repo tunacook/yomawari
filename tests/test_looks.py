@@ -757,6 +757,19 @@ def test_text_changed_by_button_row():
     assert not text_changed(before, dict(before) | {"SaveLoadUI/Page09": "09 10"}, 0.5)
 
 
+def test_text_changed_ignores_shaky_brackets_in_a_moving_list():
+    """読み取りの揺れ（かぎかっこの向き）は、割合が ratio に届いても反応とみなさない（動いている一覧の 4 つのボタンのうち
+    2 つのかぎかっこの読み取りが揺れたのを、押した答えへの反応とみなし、正解を外れと判定した）。"""
+    from yomawari.fuzz.reading import text_changed
+
+    before = {"ListUI/Slot#48": "呑み込んだ言葉", "ListUI/Slot#50": "No.051 『あの計画」", "ListUI/Slot#51": "No.052",
+              "ListUI/Slot#52": "『あのこと」"}
+    shaky = before | {"ListUI/Slot#50": "「あの計画』", "ListUI/Slot#52": "『あのこと』"}
+    assert not text_changed(before, shaky, 0.5)
+    # 文字がはっきり入れ替わったら反応
+    assert text_changed(before, before | {"ListUI/Slot#48": "河川敷の星", "ListUI/Slot#51": "No.062"}, 0.5)
+
+
 def test_read_text_that_never_returns_is_given_up_and_does_not_block_exit():
     # macOS の文字認識が戻らず、操作が 3 時間止まった。ランのあとも、そのスレッドを待ってプロセスが終わらなかった
     import threading
