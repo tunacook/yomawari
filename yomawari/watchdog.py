@@ -283,7 +283,9 @@ class Harness:
         info = {"rule_id": i.rule_id, "title": i.title, "detail": i.detail, "wall": i.wall, "launch": i.launch,
                 "recent_ops": i.evidence.get("recent"), "recent_events": list(self._recent_events)}
         try:
-            i.evidence["snapshot"] = snapshot.take(self._run_dir, name, info, self.state, shot)
+            # rules.yaml の stacks が true のルール（Y-01）は、ハーネスがどこで待っていたかも残す
+            stacks = snapshot.harness_stacks() if rule is not None and rule.params.get("stacks") else None
+            i.evidence["snapshot"] = snapshot.take(self._run_dir, name, info, self.state, shot, stacks)
         except Exception as e:
             self.notes.append(f"{i.rule_id} の再起動の前に状況を残せませんでした: {e!r}（起動 #{i.launch}）")
 
