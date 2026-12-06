@@ -2071,11 +2071,15 @@ class FuzzSession:
                     if op.target is not None and op.target.kind == "button"
                     and (hints.save(op.target) or op.target.label in empty) else op for op in cands]
         steps = {label for route in run.save_routes.values() for label in route}
+        # 開き方の最初の一歩の右クリック・キーは、本文を読んでいる画面から外側の画面を開いた操作。ほかの modal な画面が
+        # 手前に出ているあいだは効かないので、優先しない（設定の画面が開いたまま、右クリックを押し続けた）
+        head = self.state.top_modal() is None
         out = []
         for op in cands:
             t = op.target
             # 開き方の最初の一歩が右クリック・キーなら、その操作（ボタンでない）も押しにいく
-            if (t is not None and t.kind == "button" and t.label in steps) or (t is None and op.label in steps):
+            if (t is not None and t.kind == "button" and t.label in steps) or (
+                    t is None and head and op.label in steps):
                 op = dataclasses.replace(op, novelty=False, by="save_first").scaled("save_first", boost)
             out.append(op)
         return out
