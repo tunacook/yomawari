@@ -365,10 +365,13 @@ def test_stamp_key_treats_impossible_date_as_unreadable():
     assert stamp_key("8.2026-14-06 22:00:43") == (0, 0, 0, 22, 0, 43)
 
 
-def test_relaunch_looks_for_own_save_on_other_pages():
+def test_relaunch_looks_for_own_save_on_other_pages(monkeypatch):
     # 22:44 に 16 番（2 ページ目）へセーブしたのに、起動し直したあと 1 ページ目の 22:00 のセーブを
     # ロードして 44 分前に戻った。自分が最後にセーブした時刻より古いセーブしか見えなければ、ページを送って探す
     saved_at = time.mktime((2026, 11, 6, 22, 44, 9, 0, 0, -1))
+    # 日付の読めないスロットは時刻だけで今から何秒前かを比べるので、今をセーブの少しあとに決める（テストを 22:00〜22:44 ごろに
+    # 走らせると、日付の読めない 22:00 のセーブが、22:44 のセーブより新しいと見なされて落ちた）
+    monkeypatch.setattr(time, "time", lambda: saved_at + 60)
     s, st, run = _session(launch=1)
     run.saved_wall = saved_at
     page1 = {_label(i): f"{i + 1}. Empty" for i in range(9)}
