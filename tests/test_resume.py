@@ -346,6 +346,26 @@ def test_save_first_does_not_press_save_steps_inside_flow():
     assert w["click QuickMenuUI/ToSave"] == CLICK * SAVE_FACTOR
 
 
+def test_save_first_does_not_push_the_right_click_under_another_screen():
+    # セーブを開く右クリックは、本文を読んでいる画面から右クリックメニューを開いた操作。ほかの modal な画面（設定の画面など）が
+    # 手前に出ているあいだは効かないので、優先しない（設定の画面が開いたまま、右クリックを 62 回押し続けた）
+    s, st, run = _session(launch=0)
+    run.opened_via["QuickMenuUI"] = "right_click"
+    _show(st, "QuickMenuUI", RCLICK, RCLICK_TEXT)
+    _save_weights(s, st)
+    _feed(st, "menu_close", name="QuickMenuUI")
+    assert not s._saved_for_exit(1000.0)
+    _show(st, "SettingsUI", [{"name": "Option", "rect": [0.3, 0.3, 0.4, 0.35]},
+                             {"name": "BackButton", "rect": [0.45, 0.85, 0.55, 0.9]}], {})
+    plain = {op.label: op.weight for op in normal_candidates(st, s.run.guard, s.cfg["weights"], False)}
+    w = _save_weights(s, st)
+    assert w["right_click"] == plain["right_click"]
+    # 設定の画面を閉じて本文に戻れば、また右クリックを優先する
+    _feed(st, "menu_close", name="SettingsUI")
+    plain = {op.label: op.weight for op in normal_candidates(st, s.run.guard, s.cfg["weights"], False)}
+    assert _save_weights(s, st)["right_click"] == plain["right_click"] * SAVE_FACTOR
+
+
 def test_exit_without_save_waits_for_flow_to_end():
     # セーブできないまま終了を試すことにしても、流れの途中では試さない。セーブしたら、流れの途中でも今までどおり試せる
     s, st, run = _session(launch=0)
