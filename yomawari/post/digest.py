@@ -612,6 +612,8 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
             if snap:
                 links = [f"[画面]({snap['png']})"] if snap.get("png") else []
                 links.append(f"[状態と直前のイベント]({snap['json']})")
+                if snap.get("stacks"):
+                    links.append(f"[ハーネスが止まっていた場所]({snap['stacks']})")
                 when = ("押す前に見た目を測ったときの画面" if first.evidence.get("snapshot_before_press")
                         else "再起動の前に残した" if first.action == "restart" else "検出したときに残した")
                 out.append(f"- 最初の検出のときの状況（{when}）: {'・'.join(links)}")

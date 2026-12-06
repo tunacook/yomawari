@@ -95,3 +95,42 @@ def test_v07_leaves_the_screen_measured_before_the_press(tmp_path: Path, fake_pl
                          mode="random", seed="1", launches=1, restarts=0, interrupted=False, rules_path="rules.yaml")
     text = render(summary, [i], tmp_path)
     assert "- 最初の検出のときの状況（押す前に見た目を測ったときの画面）: [画面](snapshots/000102_V-07_0.png)" in text
+
+
+def test_y01_leaves_where_the_harness_was_waiting(tmp_path: Path, fake_platform):
+    # ハーネスの操作が止まった（Y-01）: 操作も操作の結果も出ないまま止まり、どこで止まったかを調べられなかった。
+    # スレッドと、イベントループの待っているタスクのスタックを残し、レポートから辿れるようにする
+    import asyncio
+
+    from yomawari.detect.engine import load_rules
+
+    h = Harness(None, Path("x"), fake_platform, load_rules(Path("rules.yaml")), Path("rules.yaml"), tmp_path, {}, {})
+    h._run_dir = tmp_path
+    h._bus = type("Bus", (), {"publish": lambda self, ev: None})()
+    h.state = _state()
+    i = Issue("Y-01", "info", "ハーネスが操作していない", "10 分", "Y-01:idle", 0, 2.0, "2026-01-01T00:01:02+09:00",
+              action="restart")
+
+    async def waiting_for_capture(never: asyncio.Event) -> None:
+        await never.wait()
+
+    async def main() -> None:
+        never = asyncio.Event()
+        task = asyncio.create_task(waiting_for_capture(never), name="fuzz-loop")
+        await asyncio.sleep(0)
+        h._handle_issues([i])
+        task.cancel()
+
+    asyncio.run(main())
+    snap = i.evidence["snapshot"]
+    assert snap["stacks"] == "snapshots/000102_Y-01_0_stacks.txt"
+    text = (tmp_path / snap["stacks"]).read_text()
+    assert "## タスク fuzz-loop" in text and "waiting_for_capture" in text and "## スレッド MainThread" in text
+    summary = RunSummary(run_id="r", build_name="b", build_path="/b.app", started="s", ended="e", duration_sec=60.0,
+                         mode="random", seed="1", launches=1, restarts=1, interrupted=False, rules_path="rules.yaml")
+    report = render(summary, [i], tmp_path)
+    assert "[ハーネスが止まっていた場所](snapshots/000102_Y-01_0_stacks.txt)" in report
+    # ほかの再起動する検出では残さない
+    s06 = Issue("S-06", "critical", "反応しない", "x", "S-06:x", 0, 3.0, "2026-01-01T00:01:03+09:00", action="restart")
+    h._handle_issues([s06])
+    assert "stacks" not in s06.evidence["snapshot"]

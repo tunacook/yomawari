@@ -6,7 +6,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
 import json
+import sys
+import threading
+import traceback
 from pathlib import Path
 from typing import Any
 
@@ -41,9 +46,35 @@ def state_summary(state: GameState) -> dict[str, Any]:
     }
 
 
-def take(run_dir: Path, name: str, info: dict[str, Any], state: GameState, shot: Shot | None) -> dict[str, str]:
-    """run_dir/snapshots/<name>.json（状態）と <name>.png（画面の写し。撮れなければなし）を書く。
-    戻り値はランのフォルダからの相対パス（json / png）。"""
+def harness_stacks() -> str:
+    """ハーネスのいまのスタック（スレッドごとと、イベントループの待っているタスクごと）。ハーネスの操作が止まったとき、
+    どこで待っていたかを残す（操作も操作の結果も出ないまま 10 分止まり、どこで止まったかを調べられなかった）。"""
+    frames = sys._current_frames()
+    out: list[str] = []
+    for th in threading.enumerate():
+        frame = frames.get(th.ident) if th.ident is not None else None
+        if frame is None:
+            continue
+        out.append(f"## スレッド {th.name}{'（daemon）' if th.daemon else ''}")
+        out += [line.rstrip("\n") for line in traceback.format_stack(frame)]
+        out.append("")
+    try:
+        tasks = sorted(asyncio.all_tasks(), key=lambda t: t.get_name())
+    except RuntimeError:  # イベントループの外から呼ばれた
+        tasks = []
+    for task in tasks:
+        buf = io.StringIO()
+        task.print_stack(file=buf)
+        out.append(f"## タスク {task.get_name()}")
+        out += buf.getvalue().rstrip("\n").splitlines()
+        out.append("")
+    return "\n".join(out)
+
+
+def take(run_dir: Path, name: str, info: dict[str, Any], state: GameState, shot: Shot | None,
+         stacks: str | None = None) -> dict[str, str]:
+    """run_dir/snapshots/<name>.json（状態）と <name>.png（画面の写し。撮れなければなし）を書く。stacks があれば
+    <name>_stacks.txt（ハーネスのスタック）も書く。戻り値はランのフォルダからの相対パス（json / png / stacks）。"""
     d = run_dir / DIR_NAME
     d.mkdir(parents=True, exist_ok=True)
     out: dict[str, str] = {}
@@ -53,4 +84,7 @@ def take(run_dir: Path, name: str, info: dict[str, Any], state: GameState, shot:
     body = {**info, "state": state_summary(state)}
     (d / f"{name}.json").write_text(json.dumps(body, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     out["json"] = f"{DIR_NAME}/{name}.json"
+    if stacks:
+        (d / f"{name}_stacks.txt").write_text(stacks, encoding="utf-8")
+        out["stacks"] = f"{DIR_NAME}/{name}_stacks.txt"
     return out
