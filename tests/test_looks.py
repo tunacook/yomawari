@@ -293,6 +293,30 @@ def test_s05_skips_quiet_buttons():
     assert out == []
 
 
+def test_s05_recounts_after_progress_reset():
+    # はじめから遊び直すと、前に開けた思い出がまたロックされ、押しても反応しないのが正しい。進み具合が入れ替わったら
+    # （progress_reset）、前に反応したことを数え直す。入れ替わらなければ、今までどおり S-05 を出す
+    from yomawari.detect.engine import Engine
+
+    from .conftest import scaled_rules
+
+    def run(reset):
+        engine = Engine(scaled_rules(1.0))
+        base = {"kind": "click", "target": "AlbumUI/Slot#7", "type": "button", "interfered": False,
+                "heartbeat_age": 0.5}
+        engine.feed(Event("harness", "op_result", {**base, "responded": True}, 0))  # 開いていた思い出
+        if reset:
+            engine.feed(Event("harness", "progress_reset", {"why": "タイトルに戻った"}, 0))
+        out = []
+        for _ in range(3):
+            out += engine.feed(Event("harness", "op_result", {**base, "responded": False}, 0))
+        return [i for i in out if i.rule_id == "S-05"], engine
+
+    assert len(run(False)[0]) == 1
+    issues, engine = run(True)
+    assert issues == [] and engine.silent_buttons() == {"AlbumUI/Slot#7": 3}
+
+
 def test_quiet_buttons_wait_shorter():
     from yomawari.fuzz.ops import Op
 

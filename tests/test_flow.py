@@ -2309,3 +2309,11 @@ def test_reading_route_head_is_not_pushed_under_a_modal_dialog():
     cands = normal_candidates(st, Guard({}), s.cfg["weights"], False)
     w = {op.label: op.weight for op in s._apply_reading(cands)}
     assert w["click MenuUI/ToAlbum"] == FUZZ_DEFAULTS["weights"]["click"] * k
+
+
+def test_progress_reset_is_published_when_the_progress_is_swapped():
+    # 起動し直した・タイトルに戻った・流れの外でセーブをロードしたら、progress_reset を出す（S-05 が数え直す）
+    s, st, run, events = _session()
+    s._forget_progress("起動し直した")
+    s._forget_ledger("タイトルに戻った")
+    assert [e.data["why"] for e in events if e.kind == "progress_reset"] == ["起動し直した", "タイトルに戻った"]

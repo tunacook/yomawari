@@ -1125,6 +1125,13 @@ class ButtonNoResponseDetector(Detector):
 
     def on_event(self, ev: Event) -> list[Issue]:
         d = ev.data
+        if ev.kind == "progress_reset":
+            # ゲームの進み具合が入れ替わった（はじめから遊び直した、セーブをロードしたなど）。前に反応したボタンも、
+            # いまの進み具合では押せない（ロック中）かもしれないので、反応したことを数え直す（はじめから遊び直して、
+            # 前に開けた思い出がまたロックされたのに、押しても反応しないとした）
+            self.responded.clear()
+            self.misses.clear()
+            return []
         if ev.kind != "op_result" or d.get("kind") != "click" or d.get("irregular") or d.get("interfered"):
             return []
         target = str(d.get("target"))
