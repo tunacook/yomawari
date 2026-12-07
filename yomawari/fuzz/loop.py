@@ -258,6 +258,10 @@ class FuzzRun:
     shot_failed: bool = False  # 画面を撮れなかった（「ハーネスの記録」に1回書く）
     # menu → それを開いたボタンの label（ハーネスがボタンを押して開いた寄り道の画面）。ここにない menu はゲームが開いたもの
     opened_by: dict[str, str] = field(default_factory=dict)
+    # セーブの slot → セーブしたときの opened_by。そのセーブをロードして同じ画面が開き直したら、開いたボタンを引き継ぐ
+    # （ロードが始まってから次の本文までのあいだ）
+    saved_opened: dict[str, dict[str, str]] = field(default_factory=dict)
+    restoring_opened: dict[str, str] = field(default_factory=dict)
     # 並び（looks の並びのキー）→ 押しても反応しなかったボタンの明るさ。同じような明るさのボタンも押せないとみなす
     locked_look: dict[str, tuple[float, float]] = field(default_factory=dict)
     locked_noted: set[str] = field(default_factory=set)
@@ -861,8 +865,25 @@ class FuzzSession:
         presses += [p for name, p in run.opened_press.items() if name in self.state.menus and p not in presses]
         run.experience.credit(presses, kind)
 
+    def _keep_opener(self, ev: Event) -> None:
+        """ハーネスが開いた画面のままセーブし、ゲームがそのセーブをロードして同じ画面を開き直したら、ハーネスが開いた
+        画面として引き継ぐ。ハーネスが開いた画面で始まる流れ（思い出を読む）を、続けて始められるようにする
+        （ハーネスが開いた一覧から思い出を読み、ゲームが一覧に戻したら、ゲームが開いた一覧として質問の流れを始め、
+        輪を抜けるのに読む思い出の代わりに関係のない思い出を 20 分読んだ）。"""
+        run, d = self.run, ev.data
+        if ev.kind == "save" and d.get("phase") == "start" and d.get("slot"):
+            run.saved_opened[str(d["slot"])] = dict(run.opened_by)
+        elif ev.kind == "load" and d.get("phase") == "start":
+            run.restoring_opened = dict(run.saved_opened.get(str(d.get("slot")), {}))
+        elif ev.kind == "line":
+            run.restoring_opened = {}
+        elif ev.kind == "menu" and (name := str(d.get("name"))) in run.restoring_opened:
+            run.opened_by.setdefault(name, run.restoring_opened.pop(name))
+
     def on_event(self, ev: Event) -> None:
         if ev.source == "game":
+            if ev.launch == self.launch:
+                self._keep_opener(ev)
             self._observe(ev)
             self._progress(ev)
             if ev.launch == self.launch:

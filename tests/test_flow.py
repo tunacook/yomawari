@@ -2206,6 +2206,56 @@ def test_reading_answers_are_read_one_by_one_while_in_the_loop():
     assert s._reading_due() is None and reading_weights()["click MenuUI/ToAlbum"] == click
 
 
+def test_screen_reopened_by_loading_the_save_keeps_the_harness_as_opener():
+    # ハーネスが開いた一覧から思い出を読み、ゲームがセーブをロードして一覧に戻した。ゲームが開いた一覧として質問の流れを
+    # 始めず、ハーネスが開いた一覧として「思い出を読む」を続ける（輪を抜けるのに読む思い出の代わりに、関係のない
+    # 思い出を読んだ）
+    profile = PROFILE + READING
+    s, st, run, _ = _session()
+    run.flow = FlowTracker(parse_flows(tomllib.loads(profile)["flow"]))
+
+    def game(kind, **d):
+        ev = Event("game", kind, d, 0)
+        st.feed(ev)
+        s.on_event(ev)
+
+    def started():
+        s._apply_flow(normal_candidates(st, Guard({}), s.cfg["weights"], False), 0.0)
+        return run.flow.active.name if run.flow.active is not None else None
+
+    _line(s, st, "ending/bad:1.0", "……")
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    run.opened_by["AlbumUI"] = "MenuUI/ToAlbum"
+    assert started() == "思い出を読む"
+    game("save", slot="EpisodeReturn", phase="start")
+    game("menu_close", name="AlbumUI")
+    game("scene", name="episodes/m2")
+    s._sync_lists()
+    run.flow.active = None
+    assert "AlbumUI" not in run.opened_by
+    # 読み終えて、ゲームがセーブをロードし、一覧を開き直した
+    game("load", slot="EpisodeReturn", phase="start")
+    game("scene", name="ending/bad")
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    assert run.opened_by.get("AlbumUI") == "MenuUI/ToAlbum"
+    assert started() == "思い出を読む"
+
+    # 本文が出たあとに開いた一覧や、ハーネスが開いていなかったときのセーブのロードでは、ゲームが開いた一覧のまま
+    game("menu_close", name="AlbumUI")
+    s._sync_lists()
+    run.flow.active = None
+    game("load", slot="EpisodeReturn", phase="start")
+    _line(s, st, "ending/bad:1.0", "……")
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    assert "AlbumUI" not in run.opened_by
+    game("menu_close", name="AlbumUI")
+    s._sync_lists()
+    game("save", slot="GameSave001", phase="start")
+    game("load", slot="GameSave001", phase="start")
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    assert "AlbumUI" not in run.opened_by
+
+
 def test_harness_opening_a_reading_start_screen_remembers_the_route(tmp_path):
     # ハーネスが開いた画面で始まる流れの始まりの画面を開いたら、その開き方を経験に覚える（読みに行くときに押しにいく）
     import asyncio
