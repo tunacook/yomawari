@@ -2830,9 +2830,17 @@ class FuzzSession:
         """押しても画面の並びが変わらなかったとき、同じ画面のほかのボタンの文字を読み直し、押す前に読んだ文字から
         変わったか。ページを送る・タブを切り替えるボタンは、スロットの文字だけが入れ替わり、ボタンの名前の並びは
         変わらない（セーブ画面のページのボタンを、押してページが替わったのに「反応しない」とした）。
-        前に文字を読めたボタンがなければ、撮らずに False を返す。"""
+        前に文字を読めたボタンがなければ、撮らずに False を返す。
+
+        押したボタンが押す前の位置から動いていたら（一覧がスクロールの途中）、文字が変わって見えるのはスクロールの
+        せいなので、撮らずに False を返す（ドラッグの慣性で一覧が動いているあいだに押したロック中のスロットを、文字が
+        変わったので反応したとし、そのあと反応しなかったのを S-05 にした）。"""
         run = self.run
         if not self.cfg["read_text"] or run.read_off:
+            return False
+        now = next((t for t in self.state.targets() if t.label == pressed.label), None)
+        if now is not None and any(abs(a - b) > float(self.cfg["response_moved_tolerance"])
+                                   for a, b in zip(now.rect, pressed.rect)):
             return False
         others = [t for t in self.state.targets()
                   if t.kind == "button" and t.menu == pressed.menu and t.label != pressed.label and t.visible

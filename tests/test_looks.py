@@ -741,6 +741,45 @@ def test_text_change_in_same_screen_counts_as_response():
     assert not [e.data for e in events if e.kind == "op_result"][-1]["responded"]
 
 
+def test_text_change_while_the_list_is_scrolling_is_not_a_response():
+    # ドラッグの慣性で一覧が動いているあいだに、ロック中のスロットを押した。文字が変わって見えたのはスクロールのせいなのに
+    # 反応したとし、そのあと同じスロットが反応しなかったのを S-05 にした。押したボタンが動いていたら、文字で反応を見ない
+    from yomawari.fuzz.ops import Op
+
+    def menu(dx):
+        return {"name": "AlbumUI", "modal": True, "buttons": [
+            {"name": "Slot", "rect": [x + dx if i % 2 == 0 else x for i, x in enumerate(_slot(i).rect)]}
+            for i in range(4)]}
+
+    slots = [_slot(i) for i in range(4)]
+    st = GameState()
+    st.feed(Event("game", "resolution", {"w": 2000, "h": 1000}, 0))
+    st.feed(Event("game", "menu", menu(0.0), 0))
+    windows = FakeWindows(WindowInfo(1, ScreenRect(0, 0, 1000, 500), True), front=1,
+                          shot=_shot([(x.rect, 120) for x in slots]))
+    run = FuzzRun(mode="random", decider=RandomDecider(random.Random(1), 0.2), guard=Guard({}),
+                  rng=random.Random(1), cfg=CFG, response_timeout=0.1)
+    events = []
+    s = FuzzSession(run, st, Pointer(windows, _Mouse(), 1, st, activate_wait=0), events.append, 0, lambda _: None)
+
+    def boxes(words):
+        return [(w, 0.9, (x.rect[0] + 0.01, x.rect[1] + 0.01, x.rect[2] - 0.01, x.rect[1] + 0.05))
+                for w, x in zip(words, slots)]
+
+    windows.texts = boxes(["No.001 教室", "No.002 屋上", "No.003", "No.004"])
+    asyncio.run(s._look())
+    target = next(t for t in st.targets() if t.label == "AlbumUI/Slot#3")
+
+    def scrolled(*a, **k):
+        st.feed(Event("game", "menu", menu(-0.05), 0))  # 一覧が左へ流れ、各スロットの文字が隣のものに替わった
+        windows.texts = boxes(["No.002 屋上", "No.003", "No.004", "No.005"])
+
+    s.pointer.driver.click = scrolled
+    asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
+    res = [e.data for e in events if e.kind == "op_result"][-1]
+    assert not res["responded"] and not res["texts_changed"]
+
+
 def test_text_changed_by_button_row():
     """ページを替えると、スロットの並びの文字だけが変わり、ページ・戻るボタンの文字は変わらない。"""
     from yomawari.fuzz.reading import text_changed
