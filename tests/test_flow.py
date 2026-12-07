@@ -1249,6 +1249,28 @@ def test_right_answer_is_learned_and_unexpected_progress_is_noted():
     assert any("このランで新しく正解と分かったのは 1 通り" in n for n in notes)
 
 
+def test_unexpected_progress_is_not_noted_without_a_profile_answer():
+    # プロファイルに正解のない質問で、経験で正解と覚えた答え（はい）と違う答え（いいえ）を答えて先へ進んだ。どちらを
+    # 選んでも進む選択肢かもしれないので、「外れのはずの答え」としてハーネスの記録に書かず、正解として覚える
+    s, st, run, _ = _session({"ai_context_lines": 3, "wrong_answer_prob": 1.0})
+    run.flow = FlowTracker(parse_flows(tomllib.loads(ANSWER_PROFILE.replace(
+        'answers = [{ at = "main/s1:1*", pick = ["いいえ"], note = "いいえが正解" }]\n', ''))["flow"]))
+    q = ("選択肢で答える", "main/s1:10")
+    run.flow.right.add((q, ("はい",)))
+    _ask_yes_no(s, st)
+    _weights(s, st)
+    _choose(s, run, "いいえ", "b")
+    assert (q, ("いいえ",)) in run.wrong_given
+    _feed(st, "choices_done")
+    for n in range(FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"main/s2:{n}", "つづき")
+    _feed(st, "choices", items=YES_NO)
+    _weights(s, st)
+    assert run.flow.ctx == ("選択肢で答える", "main/s2:6")
+    assert (q, ("いいえ",)) in run.flow.right
+    assert not any("外れのはずの答え" in n for n in run.flow.summary())
+
+
 def test_wrong_answer_that_proceeds_is_not_learned_as_right_nor_noted():
     # 外れても同じ質問に戻らずに進む質問（プロファイルの正解の wrong_proceeds）。わざと答えた外れが先へ進んでも、
     # 正解と覚えず、ハーネスの記録にも書かない
