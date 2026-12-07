@@ -112,6 +112,27 @@ def test_readings_are_kept_only_while_the_list_is_open():
     assert ledger.items["ListUI/Slot"].readings == ["公園"]
 
 
+def test_ledger_text_follows_a_short_list_of_the_same_buttons():
+    # 同じボタンの一覧が、開き直すと項目 1 つになった（言葉の一覧は、選んだ思い出ごとに中身が変わる）。
+    # 台帳に残っている前の文字ではなく、いま読んだ文字にする（前の思い出の言葉のまま、正解を選んだのに外れとみなした）
+    st = _grid()
+    ledger = Ledger()
+    st.set_read_text({"ListUI/Slot": "教室の机"})
+    ledger.sync(st, "?？")
+    st.feed(Event("game", "menu_close", {"name": "ListUI"}, 0))
+    ledger.closed(set(st.menus))
+    st.feed(Event("game", "menu", {"name": "ListUI", "buttons": [{"name": "Slot", "rect": [0.1, 0.1, 0.4, 0.4]}]}, 0))
+    st.set_read_text({"ListUI/Slot": "公園の像"})
+    assert ledger.sync(st, "?？") == []  # 一覧としては扱わない
+    assert ledger.items["ListUI/Slot"].text == "公園の像"
+    assert ledger.items["ListUI/Slot"].readings == ["公園の像"]
+    # 台帳にない少ない並びのボタンは、台帳に入れない
+    st.feed(Event("game", "menu", {"name": "OtherUI", "buttons": [{"name": "Only", "rect": [0.1, 0.1, 0.4, 0.4]}]}, 0))
+    st.set_read_text({"OtherUI/Only": "ひとつ"})
+    ledger.sync(st, "?？")
+    assert "OtherUI/Only" not in ledger.items
+
+
 def test_fill_goes_to_the_nearest_unshown_and_keeps_it():
     # 台帳を埋める: まだ見えていない項目のうち、いちばん近いものを目標にして見えるところまで動かす（押さない）。
     # 動かすたびに近さが変わっても、見にいっている途中の項目を続ける（逆の向きへ動かして行き来しないように）

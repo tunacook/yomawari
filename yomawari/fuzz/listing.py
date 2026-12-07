@@ -91,6 +91,13 @@ class Ledger:
                 by_name.setdefault(b.name, []).append(b)
             for name, bs in by_name.items():
                 if len(bs) < 3:
+                    # 一覧にならない少ない並びでも、台帳にある項目なら文字を書き換える。同じボタンの一覧は、開くたびに
+                    # 項目の数が変わる（言葉の一覧は、選んだ思い出ごとに中身が変わる）。項目が 1 つの一覧では台帳を
+                    # 更新せず、前に別の思い出で読んだ言葉のまま、正解の言葉を選んだのに外れを選んだとみなし、
+                    # 答えを取り消し続けた
+                    for b in bs:
+                        if b.label in self.items:
+                            self._update(b, masked_chars)
                     continue
                 for b in bs:
                     self._update(b, masked_chars)
