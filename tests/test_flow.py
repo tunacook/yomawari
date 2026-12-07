@@ -2255,6 +2255,20 @@ def test_screen_reopened_by_loading_the_save_keeps_the_harness_as_opener():
     game("menu", name="AlbumUI", modal=True, buttons=LIST)
     assert "AlbumUI" not in run.opened_by
 
+    # 読みに行くものが残っていなければ引き継がない（思い出から戻るたびに「思い出を読む」が始まり、読んだことのある
+    # 思い出を続けて読んだ）
+    game("menu_close", name="AlbumUI")
+    s._sync_lists()
+    run.answers_read |= set(next(f for f in run.flow.flows if f.name == "思い出を読む").answers)
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    run.opened_by["AlbumUI"] = "MenuUI/ToAlbum"
+    game("save", slot="EpisodeReturn", phase="start")
+    game("menu_close", name="AlbumUI")
+    s._sync_lists()
+    game("load", slot="EpisodeReturn", phase="start")
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    assert "AlbumUI" not in run.opened_by
+
 
 def test_harness_opening_a_reading_start_screen_remembers_the_route(tmp_path):
     # ハーネスが開いた画面で始まる流れの始まりの画面を開いたら、その開き方を経験に覚える（読みに行くときに押しにいく）

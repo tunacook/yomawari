@@ -866,8 +866,8 @@ class FuzzSession:
         run.experience.credit(presses, kind)
 
     def _keep_opener(self, ev: Event) -> None:
-        """ハーネスが開いた画面のままセーブし、ゲームがそのセーブをロードして同じ画面を開き直したら、ハーネスが開いた
-        画面として引き継ぐ。ハーネスが開いた画面で始まる流れ（思い出を読む）を、続けて始められるようにする
+        """ハーネスが開いた画面のままセーブし、ゲームがそのセーブをロードして同じ画面を開き直したら、読みに行くもの
+        （_reading_due）が残っているあいだは、ハーネスが開いた画面として引き継ぐ。ハーネスが開いた画面で始まる流れ（思い出を読む）を、続けて始められるようにする
         （ハーネスが開いた一覧から思い出を読み、ゲームが一覧に戻したら、ゲームが開いた一覧として質問の流れを始め、
         輪を抜けるのに読む思い出の代わりに関係のない思い出を 20 分読んだ）。"""
         run, d = self.run, ev.data
@@ -878,7 +878,13 @@ class FuzzSession:
         elif ev.kind == "line":
             run.restoring_opened = {}
         elif ev.kind == "menu" and (name := str(d.get("name"))) in run.restoring_opened:
-            run.opened_by.setdefault(name, run.restoring_opened.pop(name))
+            opener = run.restoring_opened.pop(name)
+            due = self._reading_due()
+            if due is not None and due[0].start.screen == name:
+                # 引き継ぐのは、読みに行くもの（プロファイルの正解）が残っているときだけ。いつも引き継ぐと、思い出から
+                # 戻るたびに「思い出を読む」が始まり、読んだことのある思い出を続けて読んだ（20 分〜30 分、新しいところへ
+                # 進まなかった）
+                run.opened_by.setdefault(name, opener)
 
     def on_event(self, ev: Event) -> None:
         if ev.source == "game":
