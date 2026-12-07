@@ -171,24 +171,25 @@ class SettingsTour:
         # 時間切れを 16 回くり返した）
         present = {op.target.label for op in cands if op.target is not None}
         want = {label for label in want if _menu(label) not in menus or label in present}
+        cur = now.get(self.target)
+        # 押せば今と違う値になるボタン（選ばれている値を押しても変わらない。画面モードを変えに行き、選ばれている
+        # フルスクリーンのボタンを、変わらないまま 1000 回あまり押した）
+        differ = {label for label in want if label not in buttons or buttons[label][self.target] != cur}
+        # 画面の設定のボタンで、この設定を変えると覚えていないもの。覚えた効き目は、押したときに変わった設定だけ
+        # なので、押したときにもうその値だったなら、この設定も変えるボタンでも効き目に残らない（解像度のボタンは
+        # 画面モードもウィンドウにするが、ウィンドウのときに押して覚えたので、解像度しか覚えていなかった）
+        untried = {label for label in guarded if self.target not in buttons.get(label, {})
+                   and (_menu(label) not in menus or label in present)} if self.target in GUARDED_KEYS else set()
         if self.restoring:
-            # 元の値にすると覚えたボタン。覚えていなければ、まだ押していないボタンを試す
+            # 元の値にすると覚えたボタン。覚えていなければ、まだ押していないボタン、この設定を変えると覚えていない
+            # ボタンの順に試す（ウィンドウに戻すボタンを覚えておらず、選ばれているフルスクリーンのボタンを押し続けた）
             back = self.base.get(self.target)
-            prefer = {label for label in want if label in buttons and buttons[label][self.target] == back} or {
-                label for label in want if label not in buttons} or want
+            prefer = ({label for label in want if label in buttons and buttons[label][self.target] == back}
+                      or {label for label in want if label not in buttons} or untried or differ)
         else:
-            # 押せば今と違う値になるボタンだけを押す（選ばれている値を押しても変わらない。画面モードを変えに行き、
-            # 選ばれているフルスクリーンのボタンを、変わらないまま 1000 回あまり押した）
-            prefer = {label for label in want
-                      if label not in buttons or buttons[label][self.target] != now.get(self.target)}
-            if not prefer and self.target in GUARDED_KEYS:
-                # 画面の設定のボタンで、この設定を変えると覚えていないもの。覚えた効き目は、押したときに変わった設定だけ
-                # なので、押したときにもうその値だったなら、この設定も変えるボタンでも効き目に残らない（解像度のボタンは
-                # 画面モードもウィンドウにするが、ウィンドウのときに押して覚えたので、解像度しか覚えていなかった）
-                prefer = {label for label in guarded if self.target not in buttons.get(label, {})
-                          and (_menu(label) not in menus or label in present)}
-            if not prefer:
-                return cands
+            prefer = differ or untried
+        if not prefer:
+            return cands
         # ほかの設定もまとめて変えると分かったボタン（リセットなど）は、ほかに押すものがないときだけ
         # （変えに行くたびに音量・言語なども変わり、A-03 などの比べる区間を崩すため）
         prefer = {label for label in prefer

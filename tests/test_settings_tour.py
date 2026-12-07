@@ -544,3 +544,30 @@ def test_tour_does_not_press_the_selected_screen_mode_and_tries_other_screen_but
     s._step_tour(1.0)
     assert run.tour.target == "screen_mode"
     assert all(op.by != "settings" for op in s._apply_tour([]))
+
+
+def test_tour_restore_tries_other_screen_buttons_instead_of_the_selected_one():
+    """ウィンドウで始めたランで画面モードをフルスクリーンにしたあと、元のウィンドウに戻すボタンを覚えていなければ、
+    選ばれているフルスクリーンのボタンではなく、画面モードを変えると覚えていない画面の設定のボタンを押す
+    （戻すあいだ、フルスクリーンのボタンを変わらないまま押し続けた）。"""
+    from yomawari.fuzz.roles import RoleEntry
+
+    st, run, s = _locale_session("ja-JP", _WINDOW)
+    st.feed(Event("game", "settings", {**_SETTINGS, "resolution": "1280x720", "screen_mode": "Windowed"}, 0))
+    for name in ("Option_small", "Option_large"):
+        run.guard.book.entries[f"SettingsUI/{name}"] = RoleEntry("system_setting", "confirmed", "画面が変わった")
+    run.experience.setting_buttons.update({
+        "SettingsUI/Option_small": {"resolution": "1600x900"},
+        "SettingsUI/Option_large": {"screen_mode": "FullScreenWindow", "resolution": "3024x1964"}})
+    run.tour = SettingsTour(interval=1, timeout=50, factor=20, next_t=0.0, offered=frozenset({"screen_mode"}))
+    run.tour.observe(st.settings)
+    s._step_tour(0.0)
+    assert run.tour.target == "screen_mode"
+    ops = {op.target.label: op.by for op in s._apply_tour([]) if op.target is not None}
+    assert ops == {"SettingsUI/Option_large": "settings"}
+    _press(st, s, "SettingsUI/Option_large", resolution="3024x1964", screen_mode="FullScreenWindow")
+    assert run.tour.restoring
+    ops = {op.target.label: op.by for op in s._apply_tour([]) if op.target is not None}
+    assert ops == {"SettingsUI/Option_small": "settings"}
+    _press(st, s, "SettingsUI/Option_small", resolution="1600x900", screen_mode="Windowed")
+    assert run.tour.target is None and run.tour.restored == 1
