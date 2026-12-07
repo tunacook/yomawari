@@ -2487,6 +2487,10 @@ class FuzzSession:
         self._forget_ledger(why)
 
     def _forget_ledger(self, why: str) -> None:
+        """ゲームの進み具合が入れ替わった（起動し直した、タイトルに戻った、流れの外でセーブをロードした）。一覧の台帳の
+        中身を忘れ、progress_reset を出す（S-05 は、前に反応したボタンを数え直す。はじめから遊び直すと、前に開けた
+        思い出がまたロックされ、押しても反応しないのが正しい）。"""
+        self.publish(Event("harness", "progress_reset", {"why": why}, self.launch))
         n = self.run.ledger.forget_progress()
         if n:
             self.publish(Event("harness", "listing_reset", {"why": why, "items": n}, self.launch))
