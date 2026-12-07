@@ -1814,7 +1814,9 @@ class FuzzSession:
             self.publish(Event("harness", "judged", {
                 "flow": ctx[0], "question": ctx[1], "picked": [self._text_of(p) or p for p in path], "right": right,
             }, self.launch))
-            if right and (ctx, path) in run.wrong_given and ctx not in tracker.proceeds:
+            # 外れのはずと分かるのは、プロファイルに正解を書いた質問だけ。経験で正解と覚えたものしかない質問では、
+            # ほかの答えも正解かもしれない（どちらを選んでも進む選択肢で、覚えていない方を外れのはずとして記録に書いた）
+            if right and (ctx, path) in run.wrong_given and ctx not in tracker.proceeds and run.ctx_answers.get(ctx):
                 tracker.events.append(
                     f"流れ「{ctx[0]}」の `{ctx[1]}` で、外れのはずの答え（{shown}）のあと、同じ質問に戻らずに先へ進んだ"
                     "（プロファイルの正解が古いか、ゲームの判定の不具合の可能性がある）")
