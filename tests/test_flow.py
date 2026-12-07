@@ -2353,3 +2353,71 @@ def test_progress_reset_is_published_when_the_progress_is_swapped():
     s._forget_progress("起動し直した")
     s._forget_ledger("タイトルに戻った")
     assert [e.data["why"] for e in events if e.kind == "progress_reset"] == ["起動し直した", "タイトルに戻った"]
+
+
+def _sent_back_session():
+    s, st, run, events = _session({"ai_context_lines": 3, "wrong_answer_prob": 0.0})
+    run.flow = FlowTracker(parse_flows(tomllib.loads(ANSWER_PROFILE.replace(
+        'answers = [{ at = "main/s1:1*", pick = ["いいえ"], note = "いいえが正解" }]\n', ''))["flow"]))
+
+    def scene(name):
+        ev = Event("game", "scene", {"name": name}, 0)
+        st.feed(ev)
+        s.on_event(ev)
+
+    for n in range(5):
+        _line(s, st, f"main/s1:{n}", "前の章")
+    scene("main/s2")
+    for n in range(5):
+        _line(s, st, f"main/s2:{n}", "この章")
+    _ask_yes_no(s, st, "main/s2:10")
+    _weights(s, st)
+    _choose(s, run, "はい", "a")
+    _feed(st, "choices_done")
+    return s, st, run, events, scene
+
+
+def test_game_sending_back_to_an_earlier_scene_question_is_reported():
+    # 外れの選択肢からバッドエンドに入り、「シナリオに戻る」で別のバッドエンドを経て、前の章の質問まで戻された
+    # （戻り先の設定の誤り）。正解と覚えず、went_back を出す（S-07）
+    s, st, run, events, scene = _sent_back_session()
+    q = ("選択肢で答える", "main/s2:10")
+    scene("ending/bad1")
+    for n in range(FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"ending/bad1:{n}", "バッドエンド")
+    scene("ending/bad2")
+    _line(s, st, "ending/bad2:1", "別のバッドエンド")
+    scene("main/s1")
+    _ask_yes_no(s, st, "main/s1:3")
+    _weights(s, st)
+    assert (q, ("はい",)) not in run.flow.right
+    back = [e.data for e in events if e.kind == "went_back"]
+    assert back == [{"flow": "選択肢で答える", "question": "main/s2:10", "picked": ["はい"], "back_to": "main/s1:3",
+                     "scenes": ["ending/bad1", "ending/bad2", "main/s1"]}]
+
+    from yomawari.detect.engine import Engine
+
+    from .conftest import scaled_rules
+
+    issues = Engine(scaled_rules(1.0)).feed(next(e for e in events if e.kind == "went_back"))
+    assert [i.rule_id for i in issues] == ["S-07"]
+    assert "main/s1:3" in issues[0].detail and "ending/bad2" in issues[0].detail
+    assert issues[0].evidence["where"] == "main/s2:10"  # レポートの「場所」は答えた質問
+
+
+def test_going_to_an_earlier_question_in_the_same_scene_or_a_new_scene_is_not_sent_back():
+    # 同じ scene の前の質問に戻る（いくつかの質問をまとめて答え直させる作り）と、新しい scene の質問へ進むのは数えない
+    # （同じ scene で前の行に戻ったのは巻き戻しとして、当たり外れも数えない）
+    s, st, run, events, scene = _sent_back_session()
+    _line(s, st, "main/s2:11", "つづき")
+    _ask_yes_no(s, st, "main/s2:3")
+    _weights(s, st)
+    assert not [e for e in events if e.kind == "went_back"]
+    s, st, run, events, scene = _sent_back_session()
+    scene("main/s3")
+    for n in range(FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"main/s3:{n}", "つづき")
+    _ask_yes_no(s, st, "main/s3:10")
+    _weights(s, st)
+    assert (("選択肢で答える", "main/s2:10"), ("はい",)) in run.flow.right
+    assert not [e for e in events if e.kind == "went_back"]

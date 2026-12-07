@@ -1167,6 +1167,30 @@ class ButtonNoResponseDetector(Detector):
         ]
 
 
+class SentBackDetector(Detector):
+    """S-07: 答えたあと、ゲームが前に読んだ別の scene の質問に戻した（ハーネスはロードも巻き戻しもしていない）。
+
+    外れのときに質問の手前へ戻すゲームで、戻り先の設定が別の場所を指していると、遊ぶ人は大きく前へ戻される。
+    ハーネスの流れ（fuzz/flow.py）が、答えのあと同じ質問に戻らずに別の質問に着いたときに、その質問の scene を
+    答えた質問の scene より先に読んでいたら went_back を出す。同じ scene の前の質問に戻るのは、まとめて答え直させる
+    作りがあるので数えない。"""
+
+    def on_event(self, ev: Event) -> list[Issue]:
+        if ev.kind != "went_back" or ev.source != "harness":
+            return []
+        d = ev.data
+        picked = " → ".join(str(p) for p in d.get("picked") or []) or "?"
+        via = "、".join(f"`{s}`" for s in d.get("scenes") or [])
+        return [self.issue(
+            f"`{d.get('question')}` で「{picked}」と答えたあと、ゲームが前に読んだ `{d.get('back_to')}` の質問に戻しました"
+            + (f"（途中で通った scene: {via}）" if via else "")
+            + "。ハーネスはロードも巻き戻しもしていません",
+            key=f"{d.get('question')}>{d.get('back_to')}", launch=ev.launch, t=ev.t, wall=ev.wall,
+            where=d.get("question"), question=d.get("question"), back_to=d.get("back_to"), picked=d.get("picked"),
+            scenes=d.get("scenes"),
+        )]
+
+
 class NothingRespondsDetector(Detector):
     """S-06: ハーネスの操作が、続けてどれも反応しない状態が min_sec 以上・min_ops 回以上続いた（ハートビートは生存）。
 
@@ -1873,6 +1897,7 @@ DETECTORS: dict[str, Callable[[Rule], Detector]] = {
     "S-03": TransitionStuckDetector,
     "S-05": ButtonNoResponseDetector,
     "S-06": NothingRespondsDetector,
+    "S-07": SentBackDetector,
     "Y-01": HarnessIdleDetector,
     "V-07": DimButtonRespondedDetector,
     "V-03": WindowLostDetector,

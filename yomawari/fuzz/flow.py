@@ -352,6 +352,9 @@ class FlowTracker:
         # 外れても同じ質問に戻らずに進む質問（プロファイルの正解の wrong_proceeds）。戻らなかったことを正解の証としない
         self.proceeds: set[Ctx] = set()
         self.judged: list[tuple[tuple[Ctx, Path], bool]] = []  # 答えの当たり外れが分かったもの（ループが読んで消す）
+        # 答えたあと、ゲームが前に読んだ別の scene の質問に戻したもの（答え, 着いた質問, 途中の scene）。ループが読んで消す
+        self.went_back: list[tuple[tuple[Ctx, Path], Ctx, list[str]]] = []
+        self.scenes_after: list[str] = []  # 答えてから通った scene
         self.deliberate_wrong = 0  # 正解が分かっている質問で、わざと外れを答えた回数
         self._loaded_leaves: set[tuple[Ctx, Path]] = set()
         self.dead: set[tuple[Ctx, Path]] = set()  # 行き止まり（言葉がまだない思い出）。開示の状態で変わる
@@ -417,12 +420,30 @@ class FlowTracker:
         if self.question_at is not None and idx < self.question_at:
             self.rewound("scene が変わらないまま質問より前の本文に戻った（巻き戻し）")
 
-    def scene_changed(self) -> None:
+    def scene_changed(self, name: str | None = None) -> None:
         """scene が変わった。答えてから本文を読んだあとに scene が変わったなら、そのあと前の行に戻っても、ゲームが戻した
         （バッドエンドから質問の前へ戻すなど）とみなす。答えた直後の scene の切り替え（思い出から本編へ戻る、
         バッドエンドへ進む）は数えない。"""
+        if self.last_leaf is not None and name and (not self.scenes_after or self.scenes_after[-1] != name):
+            self.scenes_after.append(name)
         if self.last_leaf is not None and self.lines_after > 0:
             self.scene_after = True
+
+    def _went_back(self, answered: str, now: str) -> bool:
+        """答えた質問の行（answered）のあと着いた質問の行（now）が、別の scene で、その scene を答えた質問の scene より
+        先に読んでいた（ゲームが前の scene の質問に戻した）。同じ scene の前の質問に戻るのは、まとめて答え直させる
+        作り（いくつかの質問の外れを数えてバッドエンドにし、最初の質問に戻すなど）があるので数えない。"""
+        if ":" not in answered or ":" not in now:
+            return False
+        before, after = answered.rsplit(":", 1)[0], now.rsplit(":", 1)[0]
+        if before == after:
+            return False
+
+        def first(scene: str) -> int | None:
+            return min((i for line, i in self.line_order.items() if line.startswith(scene + ":")), default=None)
+
+        a, b = first(before), first(after)
+        return a is not None and b is not None and b < a
 
     def rewound(self, why: str) -> None:
         """答えたあと、ハーネスが前に戻した（巻き戻し・セーブのロード）。その答えの当たり外れは分からないので数えない。
@@ -510,9 +531,14 @@ class FlowTracker:
                         # 同じ質問に戻らずに、ゲームが出した別の質問（ゲームが開いた画面・選択肢で始まる流れ）に着いた:
                         # 前の答えは正解だった。ハーネスが開いた画面で始まる流れ（思い出を読み返すなど）は、
                         # 答えのあとに寄り道しただけかもしれないので数えない
-                        if self.last_leaf not in self.wrong and self.last_leaf[0] not in self.proceeds:
-                            self.right.add(self.last_leaf)
-                        self.judged.append((self.last_leaf, True))
+                        if self._went_back(self.last_leaf[0][1], ctx[1]):
+                            # 先へ進まず、前に読んだ scene の質問に戻された（バッドエンドの戻り先の誤りなど）。正解と
+                            # 覚えず、ゲームの不具合の候補としてループに渡す（S-07）
+                            self.went_back.append((self.last_leaf, ctx, list(self.scenes_after)))
+                        else:
+                            if self.last_leaf not in self.wrong and self.last_leaf[0] not in self.proceeds:
+                                self.right.add(self.last_leaf)
+                            self.judged.append((self.last_leaf, True))
                     self.last_leaf = None
                     self.ctx_seen.add(self.ctx)
                     break
@@ -891,6 +917,7 @@ class FlowTracker:
             self.last_done, self.lines_after = self.ctx, 0
             self.last_leaf = (self.ctx, tuple(self.path))
             self.scene_after = False
+            self.scenes_after = []
             self.question_at = self._question_start(flow, self.ctx[1])
         self._complete(f"`{label}`")
 

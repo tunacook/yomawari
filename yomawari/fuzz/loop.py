@@ -905,7 +905,7 @@ class FuzzSession:
                 line_id = ev.data.get("line_id")
                 self.run.flow.line_seen(str(line_id) if line_id is not None else None)
             elif ev.kind == "scene" and ev.launch == self.launch:
-                self.run.flow.scene_changed()
+                self.run.flow.scene_changed(str(ev.data.get("name") or "") or None)
         if ev.source != "game" or ev.launch != self.launch:
             return
         self._track_toggle(ev)
@@ -1828,6 +1828,14 @@ class FuzzSession:
                     "このランでは選び直さない（プロファイルの正解が古いか、ハーネスが選んだものの文字を読み違えたか、ゲームの判定"
                     "の不具合の可能性がある）")
         tracker.judged.clear()
+        for (ctx, path), back, scenes in tracker.went_back:
+            # 答えたあと、ゲームが前に読んだ別の scene の質問に戻した。ハーネスはロードも巻き戻しもしていない
+            # （していれば答えの当たり外れを数えないので、ここへ来ない）。S-07 が検出にする
+            self.publish(Event("harness", "went_back", {
+                "flow": ctx[0], "question": ctx[1], "picked": [self._text_of(p) or p for p in path],
+                "back_to": back[1], "scenes": scenes,
+            }, self.launch))
+        tracker.went_back.clear()
 
     def _advice(self, pick: set[str], texts: dict[str, str]) -> set[str]:
         """先に試す候補のうち、本文の文脈にいちばん合うと AI が答えたもの。答えがまだ・聞かない目的なら空。"""
