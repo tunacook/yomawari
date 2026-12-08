@@ -236,6 +236,11 @@ class Harness:
                 f"{'切り替わった' if d['front_changed'] else '切り替わらなかった'}。ゲームを前面に"
                 f"{'戻せた' if d['back'] else '戻せなかった'}（開いた先の中身は人が確認する）"
             )
+        elif ev.kind == "perf_stuck":
+            self.notes.append(
+                f"GPU 使用率などの測定が {ev.data['sec']:g} 秒たっても戻りませんでした（起動 #{ev.launch}）。"
+                "戻るまで、GPU 使用率とマシンの状態を記録していません。ゲームの生存の確認は続けました"
+            )
         elif ev.kind == "op_stopped":
             self.notes.append(f"操作を止めました（起動 #{ev.launch}、{ev.data['label']}）: {ev.data['error']}。以降は観測のみ")
         if ev.kind == "proc_exit" and self._restart_req is not None:
@@ -488,6 +493,7 @@ class Harness:
                     self._recent_press,
                     perf_stats=_optional(self.platform, "perf_stats"),
                     ai_busy_since=ollama.busy_since,
+                    perf_timeout=float(s["perf_stats_timeout_sec"]),
                 )
             ),
             asyncio.create_task(

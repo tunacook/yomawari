@@ -38,6 +38,8 @@ SENSOR_DEFAULTS: dict[str, Any] = {
     "log_poll_sec": 0.1,
     "log_flush_sec": 0.5,
     "process_poll_sec": 1.0,
+    # GPU 使用率などの測定（外のコマンドを使う）を待つ上限。戻らなければその回は諦め、ゲームの生存の確認を続ける
+    "perf_stats_timeout_sec": 10.0,
     "crash_poll_sec": 2.0,
     "tick_sec": 0.5,
     # 画面を小さく撮って frame イベントにする間隔（表示の異常の検出 V-01 などが使う）。0 で撮らない

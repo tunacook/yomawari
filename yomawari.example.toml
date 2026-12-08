@@ -53,6 +53,7 @@ watchdog_hang_sec = 300      # ハーネス本体の記録（events.jsonl）が�
 log_poll_sec = 0.1           # Player.log を読みに行く間隔
 log_flush_sec = 0.5          # 新しい行が来ないとき保留中のログエントリを確定するまでの時間
 process_poll_sec = 1.0
+perf_stats_timeout_sec = 10.0  # GPU 使用率などの測定を待つ上限。戻らなければその回は諦め、ゲームの生存の確認を続ける
 crash_poll_sec = 2.0
 tick_sec = 0.5               # タイムアウト系ルールを評価する間隔
 frame_sample_sec = 1.0       # 画面を小さく撮って frame イベントにする間隔（表示の異常の検出 V-01 などが使う。0 で撮らない）
