@@ -41,7 +41,7 @@ from .guard import Guard
 from .keyboard import DIRECTIONS, NAV, InputStyle, next_direction
 from .looks import Values, alike, brighter, brightest, dark, disabled_looks, groups, inactive, letters, masked, measure, text_inactive
 from .advisor import ChoiceAdvisor
-from .reading import assign, text_changed, unread
+from .reading import assign, clearly_changed, text_changed, unread
 from .ops import (
     Op,
     escape_candidates,
@@ -1954,6 +1954,8 @@ class FuzzSession:
         # 文字を読む前のスロットは、セーブ済みかどうか分からない。ページを送った直後に押して古いセーブをロードしないように、
         # セーブ済みと同じように扱う（文字は画面が落ち着けば読める）
         unread = {t.label for t in targets if not t.text and _slot_stem(t.label) in run.slot_stems}
+        # 日時と読めないが数字の多いスロットも、セーブ済みかもしれないので押さない（SaveHints.garbled）
+        unread |= {t.label for t in targets if hints.garbled(t) and _slot_stem(t.label) in run.slot_stems}
         if run.resume_until is None:
             low = float(self.cfg["saved_slot_factor"])
             labels = {t.label for t in saved} | unread
@@ -2883,10 +2885,28 @@ class FuzzSession:
         before = {t.label: self.state.read_text[t.label] for t in others}
         changed = text_changed(before, after, float(self.cfg["response_text_change_ratio"]))
         if after:
+            self._forget_stale_rows(after)
             self.state.set_read_text(after)
             self.publish(Event("harness", "read_text", {"tried": len(others), "texts": after, "after": pressed.label},
                                self.launch))
         return changed
+
+    def _forget_stale_rows(self, texts: dict[str, str]) -> None:
+        """読めた文字が前の文字からはっきり変わった並び（番号だけ違う名前のボタン。ページを替えたスロットなど）で、
+        この回に読めなかったボタンの前の文字を捨て、次に読み直す。
+
+        ページを替えた直後は、スロットの一部しか読めないことがある。読めなかったスロットに前のページの文字（「Empty」）が
+        残り、空とみなして押して、セーブの入ったスロットをロードし、何章も前に戻った。文字を捨てたスロットは、
+        読めるまで文字を読む前のスロットと同じに扱う（セーブ済みかもしれないので押さない）。"""
+        old = self.state.read_text
+        rows = {_slot_stem(k) for k, v in texts.items() if k in old and clearly_changed(old[k], v)}
+        if not rows:
+            return
+        stale = {t.label for t in self.state.targets()
+                 if t.kind == "button" and t.label in old and t.label not in texts and _slot_stem(t.label) in rows}
+        if stale:
+            self.state.forget_read_text(stale)
+            self.run.read_done -= stale
 
     async def _ocr(self, read: Callable[[Shot], Any], shot: Shot) -> Any:
         """画面の文字を読む（OS の文字認識）。read_text_timeout_sec で戻らなければ、このランでは読むのをやめて None を返す。
@@ -2936,6 +2956,7 @@ class FuzzSession:
             if t.label in now:
                 run.read_look[t.label] = now[t.label]
         if texts:
+            self._forget_stale_rows(texts)
             self.state.set_read_text(texts)
             if not run.read_noted:
                 run.read_noted = True
