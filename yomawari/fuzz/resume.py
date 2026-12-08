@@ -34,11 +34,22 @@ class SaveHints:
     next_name: list[str] = field(default_factory=list)
     save_text: list[str] = field(default_factory=list)
     save_name: list[str] = field(default_factory=list)
+    # 日時と読めなくても、数字がこの数以上あればセーブ済みかもしれない（0 は見ない）
+    stamp_digits: int = 0
 
     def saved(self, target: Target) -> bool:
         """セーブ済みのスロット（文字に日時がある）か。"""
         return (target.kind == "button" and bool(target.text)
                 and any(re.search(p, target.text or "") for p in self.stamp))
+
+    def garbled(self, target: Target) -> bool:
+        """日時と読めないが、数字が stamp_digits 個以上ある（セーブ済みかもしれない）スロットか。
+
+        数字だけの行は、上下を取り違えて読むことがある（0・1・8 は逆さまでも同じ形で、6 と 9 は入れ替わる。
+        「2026-12-06 18:49:22」を「28:67:81 90-21-9802」と読んだ）。日時と読めないので空のスロットとみなして押し、
+        何章も前のセーブを 6 回ロードした。空のスロットの文字（「No.062 Emptyl」）には、数字がほとんどない。"""
+        return (self.stamp_digits > 0 and target.kind == "button" and bool(target.text) and not self.saved(target)
+                and sum(c.isdigit() for c in target.text or "") >= self.stamp_digits)
 
     def resume(self, target: Target) -> bool:
         """続きから遊ぶボタンか。"""
@@ -135,6 +146,9 @@ def load_save_hints(path: Path) -> SaveHints:
             re.compile(p)
         except re.error as e:
             raise RuleError(f"rules.yaml の save_hints.stamp の正規表現が正しくありません: {p}（{e}）") from e
+    digits = raw.get("stamp_digits", 0)
+    if not isinstance(digits, int) or isinstance(digits, bool) or digits < 0:
+        raise RuleError("rules.yaml の save_hints.stamp_digits は 0 以上の整数にしてください")
     return SaveHints(stamp, words("resume", "text"), words("resume", "name"),
                      words("next_page", "text"), words("next_page", "name"),
-                     words("save", "text"), words("save", "name"))
+                     words("save", "text"), words("save", "name"), digits)

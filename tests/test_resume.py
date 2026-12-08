@@ -183,6 +183,25 @@ def test_saved_slots_are_not_pressed_without_purpose():
     assert _weights(s, st, 0.0)[f"click {_label(6)}"] == CLICK
 
 
+def test_slot_whose_date_was_read_upside_down_is_not_pressed():
+    # 数字だけの日時の行を上下逆さまに読み（「2026-12-05 14:30:41」→「IF:OS：FI 90-81-9808」）、日時と読めないので
+    # 空のスロットとみなして押し、何章も前のセーブを 6 回ロードした。数字の多いスロットは、セーブ済みかもしれないとして押さない
+    s, st, run = _session(launch=0)
+    texts = {_label(i): f"{i + 1}. Empty" for i in range(9)}
+    texts[_label(6)] = "7. 2026-11-06 10:46:59"
+    texts[_label(4)] = "5. IF:OS：FI 90-81-9808 chapter"
+    texts[_label(3)] = "4. Emptyl"  # 空の語の読み違い。数字が少ないので空とみなしてよい
+    _show(st, "SaveLoadUI", LOAD, texts)
+    w = _weights(s, st, 0.0)
+    assert f"click {_label(4)}" not in w
+    assert w[f"click {_label(3)}"] > 0 and w[f"click {_label(5)}"] > 0
+    # 続きから遊ぶときも、どれより新しいか分からないので押さない
+    s, st, run = _session(launch=1)
+    _show(st, "SaveLoadUI", LOAD, _page({_label(1): "2. 2026-11-06 10:00:00", _label(2): "3. 80:00:11 90-11-9202"}))
+    labels = {op.label for op in s._apply_resume(normal_candidates(st, s.run.guard, s.cfg["weights"], False), 0.0)}
+    assert f"click {_label(2)}" not in labels and f"click {_label(1)}" in labels
+
+
 def test_newest_slot_compares_time_only_when_some_date_is_unreadable():
     # 「8.2026 1F06 14:51:52」（日付が崩れた）より「9. 2026-1-06 12:58:58」を選び、前の章に戻った
     texts = {"a": "6. 2026-0-06 12:58:22", "b": "8.2026 1F06 14:51:52", "c": "9. 2026-1-06 12:58:58", "d": "7. Empty"}

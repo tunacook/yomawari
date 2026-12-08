@@ -1954,6 +1954,8 @@ class FuzzSession:
         # 文字を読む前のスロットは、セーブ済みかどうか分からない。ページを送った直後に押して古いセーブをロードしないように、
         # セーブ済みと同じように扱う（文字は画面が落ち着けば読める）
         unread = {t.label for t in targets if not t.text and _slot_stem(t.label) in run.slot_stems}
+        # 日時と読めないが数字の多いスロットも、セーブ済みかもしれないので押さない（SaveHints.garbled）
+        unread |= {t.label for t in targets if hints.garbled(t) and _slot_stem(t.label) in run.slot_stems}
         if run.resume_until is None:
             low = float(self.cfg["saved_slot_factor"])
             labels = {t.label for t in saved} | unread
