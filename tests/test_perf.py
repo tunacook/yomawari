@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 
 import pytest
 
@@ -472,3 +474,41 @@ def test_r08_still_fires_away_from_boundaries(repo_rules, repo_perf):
         s.step(4, cpu=120)
         s.step(10)
     assert "R-08" in s.ids()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS の IOKit と sysctl を読む")
+def test_perf_stats_reads_gpu_and_pressure_without_running_ioreg_or_sysctl(monkeypatch):
+    # GPU の使用率とメモリの逼迫度を ioreg・sysctl の子プロセスで測っていた。GPU を使うハーネスを fork した子プロセスが
+    # OS の中で止まり、見張りが止まって閉じたゲームを起動し直さなかった。子プロセスを起こさずに読む
+    import subprocess
+
+    from yomawari.platform import mac
+
+    ran = []
+    real = subprocess.run
+
+    def spy(args, *a, **kw):
+        ran.append(args[0])
+        return real(args, *a, **kw)
+
+    monkeypatch.setattr(mac.subprocess, "run", spy)
+    out = mac.MacPlatform().perf_stats(os.getpid())
+    assert "ioreg" not in ran and "sysctl" not in ran
+    assert out["gpu_device"] is not None  # Apple の GPU なら読める
+    assert out["pressure"] in ("normal", "warning", "critical")
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS の IOKit と sysctl を読む")
+def test_iokit_reads_the_same_gpu_clients_as_ioreg():
+    import plistlib
+    import subprocess
+
+    from yomawari.platform.mac import ioreg_entries
+
+    mine = ioreg_entries("IOAccelerator", "AGXDeviceUserClient")
+    ref = plistlib.loads(subprocess.run(["ioreg", "-r", "-c", "AGXDeviceUserClient", "-d", "1", "-a"],
+                                        capture_output=True, check=True).stdout)
+    assert mine is not None
+    # 読むあいだにプロセスが増減することがあるので、ほぼ同じであればよい
+    a, b = {str(e.get("IOUserClientCreator")) for e in mine}, {str(e.get("IOUserClientCreator")) for e in ref}
+    assert len(a & b) >= 0.9 * max(len(a), len(b))
