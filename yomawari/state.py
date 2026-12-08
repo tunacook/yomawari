@@ -438,6 +438,13 @@ class GameState:
         for m in self.menus.values():
             m.buttons = [dataclasses.replace(b, text=texts[b.label]) if b.label in texts else b for b in m.buttons]
 
+    def forget_read_text(self, labels: set[str]) -> None:
+        """前に読んだ文字を捨てる（もう出ていない文字。読めるまで、文字のないボタンとして扱う）。"""
+        for label in labels:
+            self.read_text.pop(label, None)
+        for m in self.menus.values():
+            m.buttons = [dataclasses.replace(b, text=None) if b.label in labels else b for b in m.buttons]
+
     def signature(self) -> tuple[Any, ...]:
         """画面の状態の要約。操作のあとにこれが変われば「反応があった」とみなす。
 

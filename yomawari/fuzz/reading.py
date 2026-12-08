@@ -63,7 +63,7 @@ def text_changed(before: dict[str, str], after: dict[str, str], ratio: float) ->
     changed = {k for k in same if "".join(before[k].split()) != "".join(after[k].split())}
     # 読み取りの揺れ（「Empty」→「Emptw」、かぎかっこの向きなど）を数えないよう、はっきり変わったものだけ数える
     # （一覧の 4 つのボタンのうち 2 つのかぎかっこの読み取りが揺れたのを、押した答えへの反応とみなし、正解を外れと判定した）
-    clear = {k for k in changed if _clearly_changed(before[k], after[k])}
+    clear = {k for k in changed if clearly_changed(before[k], after[k])}
     if clear and len(clear) >= ratio * len(same):
         return True
     rows: dict[str, list[str]] = {}
@@ -73,7 +73,7 @@ def text_changed(before: dict[str, str], after: dict[str, str], ratio: float) ->
                for keys in rows.values())
 
 
-def _clearly_changed(a: str, b: str) -> bool:
+def clearly_changed(a: str, b: str) -> bool:
     """数字（スロットの番号・日時）が変わったか、文字の半分以上が違う。"""
     a, b = "".join(a.split()), "".join(b.split())
     if re.sub(r"\D", "", a) != re.sub(r"\D", "", b):

@@ -202,6 +202,29 @@ def test_slot_whose_date_was_read_upside_down_is_not_pressed():
     assert f"click {_label(2)}" not in labels and f"click {_label(1)}" in labels
 
 
+def test_slot_not_reread_after_page_change_keeps_no_old_text():
+    # ページを替えた直後にスロットの一部しか読めず、読めなかったスロットに前のページの文字（「Empty」）が残った。
+    # 空とみなして押し、セーブの入ったスロットをロードして何章も前に戻った。読めなかったスロットの古い文字は捨てる
+    s, st, run = _session(launch=0)
+    _show(st, "SaveLoadUI", LOAD, {_label(i): f"No.{i + 10:03d} Empty" for i in range(9)}
+          | {_label(8): "No.018 2026-11-06 10:46:59"})
+    # 前のページへ戻った。スロット 0〜5 は読めたが、6・7 は読めなかった（どちらもセーブが入っている）
+    texts = {_label(i): f"No.{i + 1:03d} 2026-11-05 1{i}:00:00" for i in range(6)}
+    s._forget_stale_rows(texts)
+    st.set_read_text(texts)
+    w = _weights(s, st, 0.0)
+    assert f"click {_label(6)}" not in w and f"click {_label(7)}" not in w
+    assert _label(6) not in run.read_done  # 次に読み直す
+    # 揺れただけ（数字が同じで、文字の半分以上は同じ）なら、ほかのスロットの文字は残す
+    s, st, run = _session(launch=0)
+    _show(st, "SaveLoadUI", LOAD, {_label(i): f"No.{i + 10:03d} Empty" for i in range(9)}
+          | {_label(8): "No.018 2026-11-06 10:46:59"})
+    texts = {_label(0): "No.010 Emptyl"}
+    s._forget_stale_rows(texts)
+    st.set_read_text(texts)
+    assert _weights(s, st, 0.0)[f"click {_label(6)}"] > 0
+
+
 def test_newest_slot_compares_time_only_when_some_date_is_unreadable():
     # 「8.2026 1F06 14:51:52」（日付が崩れた）より「9. 2026-1-06 12:58:58」を選び、前の章に戻った
     texts = {"a": "6. 2026-0-06 12:58:22", "b": "8.2026 1F06 14:51:52", "c": "9. 2026-1-06 12:58:58", "d": "7. Empty"}
