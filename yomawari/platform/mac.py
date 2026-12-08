@@ -64,15 +64,31 @@ THERMAL_NAMES = ("nominal", "fair", "serious", "critical")
 PRESSURE_NAMES = {1: "normal", 2: "warning", 4: "critical"}
 
 
-def parse_gpu_time(plist: bytes, pid: int) -> int | None:
-    """`ioreg -r -c AGXDeviceUserClient -d 1 -a` の出力から、pid が GPU を使った累計時間（ns）を足し合わせる。
-    pid の項目がなければ None（GPU をまだ使っていない、または Apple の GPU でない）。"""
+def _plist_entries(plist: bytes) -> list | None:
     try:
         entries = plistlib.loads(plist)
     except (plistlib.InvalidFileException, ValueError):
         return None
+    return entries if isinstance(entries, list) else None
+
+
+def parse_gpu_time(plist: bytes, pid: int) -> int | None:
+    """`ioreg -r -c AGXDeviceUserClient -d 1 -a` の出力から、pid が GPU を使った累計時間（ns）を足し合わせる。"""
+    return gpu_time(_plist_entries(plist), pid)
+
+
+def parse_gpu_device(plist: bytes) -> float | None:
+    """`ioreg -r -c IOAccelerator -d 1 -a` の出力から、GPU 全体の使用率（%）。"""
+    return gpu_device(_plist_entries(plist))
+
+
+def gpu_time(entries: list | None, pid: int) -> int | None:
+    """GPU のユーザークライアント（AGXDeviceUserClient）の属性の並びから、pid が GPU を使った累計時間（ns）を足し合わせる。
+    pid の項目がなければ None（GPU をまだ使っていない、または Apple の GPU でない）。"""
     total, found = 0, False
-    for e in entries if isinstance(entries, list) else []:
+    for e in entries or []:
+        if not isinstance(e, dict):
+            continue
         m = re.match(r"pid (\d+),", str(e.get("IOUserClientCreator", "")))
         if not m or int(m.group(1)) != pid:
             continue
@@ -81,23 +97,124 @@ def parse_gpu_time(plist: bytes, pid: int) -> int | None:
     return total if found else None
 
 
-def parse_gpu_device(plist: bytes) -> float | None:
-    """`ioreg -r -c IOAccelerator -d 1 -a` の出力から、GPU 全体の使用率（%）。"""
-    try:
-        entries = plistlib.loads(plist)
-    except (plistlib.InvalidFileException, ValueError):
-        return None
+def gpu_device(entries: list | None) -> float | None:
+    """GPU（IOAccelerator）の属性の並びから、GPU 全体の使用率（%）。"""
     vals = [e.get("PerformanceStatistics", {}).get("Device Utilization %")
-            for e in entries if isinstance(entries, list) and isinstance(e, dict)]
+            for e in entries or [] if isinstance(e, dict)]
     vals = [float(v) for v in vals if v is not None]
     return max(vals) if vals else None
 
 
-def _ioreg(cls: str) -> bytes:
+# GPU の使用率とメモリの逼迫度は、ゲームの見張りが数秒ごとに測る。外のコマンド（ioreg・sysctl）を子プロセスで起こすと、
+# 9 時間のランで数万回の fork になる。GPU を使うハーネスを fork した子プロセスが、引き継いだファイルを閉じる close() で
+# OS の中に入ったまま戻らず、見張りが止まって、閉じたゲームを起動し直さなかった。子プロセスを起こさず、IOKit と
+# sysctlbyname を直接呼ぶ（ioreg と同じ値を読む）
+_IOKIT: ctypes.CDLL | None = None
+_CF: ctypes.CDLL | None = None
+_LIBC: ctypes.CDLL | None = None
+
+
+def _iokit() -> tuple[ctypes.CDLL, ctypes.CDLL]:
+    global _IOKIT, _CF
+    if _IOKIT is None or _CF is None:
+        io = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/IOKit.framework/IOKit")
+        cf = ctypes.cdll.LoadLibrary("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        io.IOServiceMatching.restype = ctypes.c_void_p
+        io.IOServiceMatching.argtypes = [ctypes.c_char_p]
+        io.IOServiceGetMatchingServices.argtypes = [ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        io.IOIteratorNext.restype = ctypes.c_uint32
+        io.IOIteratorNext.argtypes = [ctypes.c_uint32]
+        io.IORegistryEntryCreateCFProperties.argtypes = [ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p),
+                                                         ctypes.c_void_p, ctypes.c_uint32]
+        io.IORegistryEntryGetChildIterator.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.POINTER(ctypes.c_uint32)]
+        io.IOObjectConformsTo.argtypes = [ctypes.c_uint32, ctypes.c_char_p]
+        io.IOObjectRelease.argtypes = [ctypes.c_uint32]
+        cf.CFRelease.argtypes = [ctypes.c_void_p]
+        _IOKIT, _CF = io, cf
+    return _IOKIT, _CF
+
+
+def _to_py(o):
+    from Foundation import NSArray, NSDictionary, NSNumber, NSString
+
+    if isinstance(o, NSDictionary):
+        return {str(k): _to_py(v) for k, v in o.items()}
+    if isinstance(o, NSArray):
+        return [_to_py(v) for v in o]
+    if isinstance(o, NSNumber):
+        f = float(o)
+        return int(o) if f.is_integer() else f
+    if isinstance(o, NSString):
+        return str(o)
+    return o
+
+
+def _iterate(io: ctypes.CDLL, it: int):
+    while obj := io.IOIteratorNext(it):
+        yield obj
+
+
+def _properties(io: ctypes.CDLL, cf: ctypes.CDLL, obj: int) -> dict:
+    import objc
+
+    p = ctypes.c_void_p()
+    if io.IORegistryEntryCreateCFProperties(obj, ctypes.byref(p), None, 0) != 0 or not p.value:
+        return {}
     try:
-        return subprocess.run(["ioreg", "-r", "-c", cls, "-d", "1", "-a"], capture_output=True, timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        return b""
+        d = _to_py(objc.objc_object(c_void_p=p.value))
+        return d if isinstance(d, dict) else {}
+    finally:
+        cf.CFRelease(p)
+
+
+def ioreg_entries(cls: str, child: str | None = None) -> list[dict] | None:
+    """IOKit のクラス cls の項目の属性（`ioreg -r -c cls -d 1 -a` と同じもの）。child を渡すと、cls の項目の子のうち
+    child のクラスのもの（ユーザークライアントは照合で探せないので、GPU の子をたどる）。読めなければ None。"""
+    try:
+        import objc
+
+        io, cf = _iokit()
+        it = ctypes.c_uint32()
+        # 照合の辞書は IOServiceGetMatchingServices が手放す
+        if io.IOServiceGetMatchingServices(0, io.IOServiceMatching(cls.encode()), ctypes.byref(it)) != 0:
+            return None
+        out: list[dict] = []
+        with objc.autorelease_pool():
+            for obj in _iterate(io, it.value):
+                try:
+                    if child is None:
+                        out.append(_properties(io, cf, obj))
+                        continue
+                    kids = ctypes.c_uint32()
+                    if io.IORegistryEntryGetChildIterator(obj, b"IOService", ctypes.byref(kids)) != 0:
+                        continue
+                    for k in _iterate(io, kids.value):
+                        if io.IOObjectConformsTo(k, child.encode()):
+                            out.append(_properties(io, cf, k))
+                        io.IOObjectRelease(k)
+                    io.IOObjectRelease(kids.value)
+                finally:
+                    io.IOObjectRelease(obj)
+        io.IOObjectRelease(it.value)
+        return out
+    except Exception:
+        return None
+
+
+def sysctl_int(name: str) -> int | None:
+    """sysctlbyname で整数の値を読む（`sysctl -n name` と同じ）。読めなければ None。"""
+    global _LIBC
+    try:
+        if _LIBC is None:
+            _LIBC = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        val, size = ctypes.c_int64(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int64))
+        if _LIBC.sysctlbyname(name.encode(), ctypes.byref(val), ctypes.byref(size), None, ctypes.c_size_t(0)) != 0:
+            return None
+        if size.value == 4:
+            return ctypes.c_int32(val.value & 0xFFFFFFFF).value
+        return val.value
+    except Exception:
+        return None
 
 
 def app_bundle_of(exe: str) -> str | None:
@@ -537,8 +654,8 @@ class MacPlatform:
         分からない値は None。
         """
         out: dict = {
-            "gpu_ns": parse_gpu_time(_ioreg("AGXDeviceUserClient"), pid),
-            "gpu_device": parse_gpu_device(_ioreg("IOAccelerator")),
+            "gpu_ns": gpu_time(ioreg_entries("IOAccelerator", "AGXDeviceUserClient"), pid),
+            "gpu_device": gpu_device(ioreg_entries("IOAccelerator")),
             "thermal": None, "pressure": None, "asleep": None, "locked": self.screen_locked(),
             "front": None, "on_screen": None,
         }
@@ -549,12 +666,8 @@ class MacPlatform:
             out["thermal"] = THERMAL_NAMES[state] if 0 <= state < len(THERMAL_NAMES) else None
         except Exception:
             pass
-        try:
-            level = int(subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"],
-                                       capture_output=True, text=True, timeout=5).stdout.strip())
-            out["pressure"] = PRESSURE_NAMES.get(level)
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
+        level = sysctl_int("kern.memorystatus_vm_pressure_level")
+        out["pressure"] = PRESSURE_NAMES.get(level) if level is not None else None
         try:
             import Quartz
 
