@@ -13,7 +13,7 @@ from yomawari.fuzz.decider import RandomDecider
 from yomawari.fuzz.guard import Guard
 from yomawari.fuzz.loop import FuzzRun, FuzzSession
 from yomawari.fuzz.looks import load_inactive_words
-from yomawari.fuzz.ops import Op, normal_candidates
+from yomawari.fuzz.ops import Op, normal_candidates, state_key
 from yomawari.fuzz.resume import load_save_hints, newest_slots, older_than, stamp_key
 from yomawari.fuzz.roles import RoleBook, load_role_hints
 from yomawari.input.pointer import Pointer
@@ -750,3 +750,47 @@ def test_enter_is_not_used_while_saved_slots_are_visible():
     assert "key enter" not in _weights(s, st, 0.0)
     _show(st, "SaveLoadUI", LOAD, _page({}))
     assert "key enter" in _weights(s, st, 0.0)  # 空のスロットだけなら使う
+
+
+def test_button_that_starts_a_side_story_is_put_off_while_progressing():
+    """押したら、ゲームが本編に戻るためのセーブ（自分でロードするもの）を作り始めたボタンは、寄り道の話（思い出など）に
+    入るボタン。読み終えると、ゲームはその話を選んだ一覧に戻すので、「本編を進める」あいだは後回しにする
+    （一覧から読んだことのある話を続けて読み、本編に戻らなかった）。"""
+    from yomawari.fuzz.experience import Press
+    s, st, run = _session(launch=0)
+    run.experience.internal_saves.add("ReturnPoint")
+    run.intent = "progress"
+    _feed(st, "menu", name="EpisodeUI", modal=True, buttons=[
+        {"name": "StartButton", "rect": [0.1, 0.1, 0.3, 0.2], "type": "button"},
+        {"name": "CloseButton", "rect": [0.7, 0.1, 0.9, 0.2], "type": "button"}])
+    start = Op("click", target=st.find("EpisodeUI/StartButton", 0))
+    close = Op("click", target=st.find("EpisodeUI/CloseButton", 0))
+    assert start.label == "click EpisodeUI/StartButton"
+    assert s._apply_side([start, close]) == [start, close]  # まだ覚えていない
+    key = state_key(st)
+    run.presses.append(Press(key, start.label, time.monotonic()))
+    s._save_screen_at = None
+    s.on_event(Event("game", "save", {"slot": "ReturnPoint", "phase": "start"}, 0))
+    assert run.side_entries == {(key, start.label)}
+    assert any("`EpisodeUI/StartButton`" in n and "寄り道の話に入るボタン" in n for n in run.notes)
+    out = s._apply_side([start, close])
+    assert out[0].weight == pytest.approx(start.weight * float(run.cfg["progress_detour_factor"]))
+    assert out[0].why[-1][0] == "side" and out[1] == close
+    # 「画面を見て回る」あいだと、ゲームの流れのあいだは減らさない
+    run.intent = "explore"
+    assert s._apply_side([start]) == [start]
+    run.intent, run.flow.active = "progress", object()
+    assert s._apply_side([start]) == [start]
+    run.flow.active = None
+    # ほかのセーブ（セーブの画面のスロット）を作ったボタンは覚えない
+    run.presses.append(Press(key, "click EpisodeUI/CloseButton", time.monotonic()))
+    s.on_event(Event("game", "save", {"slot": "GameSave007", "phase": "start"}, 0))
+    assert run.side_entries == {(key, start.label)}
+    # Enter で話に入ったら、その画面の Enter だけを後回しにする（本文を読んでいるときの Enter は本文送り）
+    enter = Op("key", arg="enter")
+    run.presses.append(Press(key, enter.label, time.monotonic()))
+    s.on_event(Event("game", "save", {"slot": "ReturnPoint", "phase": "start"}, 0))
+    assert s._apply_side([enter])[0].weight < enter.weight
+    _feed(st, "menu", name="EpisodeUI", modal=False, buttons=[])
+    _feed(st, "line", line_id="story/s1:1", text="本文")
+    assert state_key(st) != key and s._apply_side([enter]) == [enter]

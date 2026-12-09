@@ -281,6 +281,10 @@ class FuzzRun:
     experience: Experience = field(default_factory=Experience)
     presses: deque[Press] = field(default_factory=lambda: deque(maxlen=20))  # 最近押した操作
     opened_press: dict[str, Press] = field(default_factory=dict)  # 寄り道の画面 → それを開いた操作
+    # 押したら、ゲームが自分でロードするセーブ（寄り道から本編に戻るためのもの）を作り始めた操作（押したときの状態と
+    # label）。寄り道の話（思い出など）に入る操作で、「本編を進める」あいだは後回しにする（_apply_side）。状態と組にするのは、
+    # Enter のように、ほかの画面では本文送りにもなる操作を、どこでも後回しにしないため
+    side_entries: set[tuple[str, str]] = field(default_factory=set)
     # menu → それを開いた、ボタンでない操作（右クリック・キー）の label。設定・言語の画面の開き方をたどるのにだけ使う
     # （opened_by には入れない。ゲームの流れの by や一覧の寄り道では、ゲームが開いた画面のまま扱う）
     opened_via: dict[str, str] = field(default_factory=dict)
@@ -642,6 +646,21 @@ class FuzzSession:
             self.run.notes.append(f"セーブ `{slot}` は、セーブの画面で選ばずにゲームがロードしたので、セーブの画面に残らない"
                                   f"セーブとして覚えた。終了を試す前のセーブに数えない（起動 #{self.launch}）")
 
+    def _note_side_entry(self, slot: str) -> None:
+        """ゲームが自分でロードするセーブ（寄り道から本編に戻るためのもの）を作り始めた。progress_window_sec のうちに押した
+        最後の操作を、寄り道の話（思い出など）に入る操作として覚える。セーブの画面の上の操作は除く（自分でセーブした）。"""
+        run = self.run
+        if self._from_save_screen():
+            return
+        now, window = time.monotonic(), float(self.cfg["progress_window_sec"])
+        press = next((p for p in reversed(run.presses) if now - p.t <= window), None)
+        if press is None or (press.key, press.label) in run.side_entries:
+            return
+        run.side_entries.add((press.key, press.label))
+        run.notes.append(f"`{press.label.removeprefix('click ')}` を押したら、ゲームが本編に戻るためのセーブ `{slot}` を作って"
+                         f"ほかの話に入ったので、寄り道の話に入るボタンとして覚えた。「本編を進める」あいだは後回しにする"
+                         f"（起動 #{self.launch}）")
+
     def recent_press(self, now: float | None = None) -> str | None:
         """role_window_sec のうちに押したボタンの "<menu>/<name>"。なければ None。"""
         lp = self.run.last_press
@@ -792,6 +811,8 @@ class FuzzSession:
         if ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None:
             # 答えたあとにロードしたなら、また同じ質問に着いても、ゲームが外れと判定したのではない
             self.run.flow.rewound(f"セーブ（{d.get('slot')}）をロードした")
+        if ev.kind == "save" and d.get("phase") == "start" and str(d.get("slot")) in self.run.experience.internal_saves:
+            self._note_side_entry(str(d.get("slot")))
         if (ev.kind == "save" and d.get("phase") == "start" and self.run.flow.active is None
                 and self.run.resume_until is None and str(d.get("slot")) not in self.run.experience.internal_saves):
             # ゲームが自分でロードするセーブ（寄り道から本編に戻るためのものなど）は、セーブの画面のスロットに残らないので、
@@ -1043,6 +1064,7 @@ class FuzzSession:
         if cands:
             cands += self._list_ops(cands)
         cands = self._apply_intent(cands)
+        cands = self._apply_side(cands)
         cands = self._apply_resume(cands, now)
         cands = self._apply_save_first(cands)
         cands = self._apply_flow(cands, now)
@@ -1927,6 +1949,19 @@ class FuzzSession:
             return hud and op.target is not None and op.target.kind == "button"
 
         return [op.scaled("intent", f) if detour(op) else op for op in cands]
+
+    def _apply_side(self, cands: list[Op]) -> list[Op]:
+        """「本編を進める」あいだは、寄り道の話（思い出など）に入る操作（side_entries）の重みに progress_detour_factor を
+        掛ける。寄り道の話を読み終えると、ゲームはその話を選んだ一覧に戻すので、減らさないと一覧から次の話を選び続け、
+        本編に戻らない（一覧から読んだことのある思い出を 6 つ続けて読み、22 分本編に戻らなかった）。ゲームの流れの
+        あいだと、読みに行くもの（_reading_due）があるあいだは減らさない（流れと読みに行く操作が、要る話を選ぶ）。"""
+        run = self.run
+        if (run.intent != "progress" or run.burst is not None or not run.side_entries
+                or run.flow.active is not None or self._reading_due() is not None):
+            return cands
+        f = float(self.cfg["progress_detour_factor"])
+        key = state_key(self.state)
+        return [op.scaled("side", f) if (key, op.label) in run.side_entries else op for op in cands]
 
     # --- 続きから遊ぶ（fuzz/resume.py） ---
 
