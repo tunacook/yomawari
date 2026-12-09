@@ -2421,3 +2421,40 @@ def test_going_to_an_earlier_question_in_the_same_scene_or_a_new_scene_is_not_se
     _weights(s, st)
     assert (("選択肢で答える", "main/s2:10"), ("はい",)) in run.flow.right
     assert not [e for e in events if e.kind == "went_back"]
+
+
+def test_menu_opened_late_by_right_click_is_the_first_step_of_the_route():
+    # 右クリックのあと、ほかの変化で応答ありとした時点では右クリックメニューがまだ出ていなかった。メニューの開き方を
+    # 覚えず、思い出の一覧を開く道順から右クリックが抜け、バッドエンドの輪で一覧を読みに行く操作を優先できなかった。
+    # 右クリック・キーを押した直後に新しく開いた画面は、その操作で開いたとする
+    s, st, run, _ = _session()
+    s._opener = (time.monotonic(), "right_click")
+    s.on_event(Event("game", "menu", {"name": "MenuUI", "modal": True, "buttons": MENU}, 0))
+    assert run.opened_via["MenuUI"] == "right_click"
+    run.opened_by["AlbumUI"] = "MenuUI/ToAlbum"
+    assert s._route("AlbumUI") == ["right_click", "MenuUI/ToAlbum"]
+    # 前から開いていた画面が出し直されただけなら、直前の右クリックで開いたとしない
+    s, st, run, _ = _session()
+    s.on_event(Event("game", "menu", {"name": "MenuUI", "modal": True, "buttons": MENU}, 0))
+    s._opener = (time.monotonic(), "right_click")
+    s.on_event(Event("game", "menu", {"name": "MenuUI", "modal": True, "buttons": MENU}, 0))
+    assert "MenuUI" not in run.opened_via
+    # 時間がたってから出た画面も、右クリックで開いたとしない
+    s, st, run, _ = _session()
+    s._opener = (time.monotonic() - 60, "right_click")
+    s.on_event(Event("game", "menu", {"name": "MenuUI", "modal": True, "buttons": MENU}, 0))
+    assert "MenuUI" not in run.opened_via
+
+
+def test_screen_route_is_not_shortened_by_a_missed_first_step():
+    # 覚えた道順の後ろの部分だけ（最初の右クリックが抜けた）なら、覚えた道順を残す。別の開き方なら新しいほうを覚える
+    from yomawari.fuzz.experience import Experience
+
+    e = Experience()
+    e.screen_opened("AlbumUI", ["right_click", "MenuUI/ToAlbum"])
+    e.screen_opened("AlbumUI", ["MenuUI/ToAlbum"])
+    assert e.screen_routes["AlbumUI"] == ["right_click", "MenuUI/ToAlbum"]
+    e.screen_opened("AlbumUI", ["key esc", "MenuUI/ToAlbum"])
+    assert e.screen_routes["AlbumUI"] == ["key esc", "MenuUI/ToAlbum"]
+    e.screen_opened("AlbumUI", ["TitleUI/ToAlbum"])
+    assert e.screen_routes["AlbumUI"] == ["TitleUI/ToAlbum"]

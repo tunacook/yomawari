@@ -167,8 +167,12 @@ class Experience:
             self.locale_routes[menu] = list(route)
 
     def screen_opened(self, menu: str, route: list[str]) -> None:
-        """ハーネスが画面（menu）を開いた。route はその画面を開いた操作の並び。新しいほうを覚える。"""
-        if route:
+        """ハーネスが画面（menu）を開いた。route はその画面を開いた操作の並び。新しいほうを覚える。
+
+        覚えた並びの後ろの部分だけ（最初の右クリックが抜けたものなど）なら、覚えた並びを残す。外側の画面の開き方を
+        見落としただけで、短い並びに置き換えると、読みに行くときに外側の画面を開く操作を優先できない。"""
+        known = self.screen_routes.get(menu, [])
+        if route and not (len(route) < len(known) and known[-len(route):] == list(route)):
             self.screen_routes[menu] = list(route)
 
     def setting_changed(self, label: str, effect: dict[str, Any], route: list[str]) -> None:
