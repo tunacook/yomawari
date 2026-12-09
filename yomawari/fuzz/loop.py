@@ -567,6 +567,8 @@ class FuzzSession:
         # キーで出し入れする画面（UI を隠すキーなど）。ボタンのないモーダルが、出る直前に押したキーでしか閉じないことがある
         self._key_ops: deque[tuple[float, str]] = deque(maxlen=5)  # 最近押したキー (押し終えた時刻, キー)
         self._modal_open: set[str] = set()  # 開いているモーダル（menu・menu_close から）
+        self._open_menus: set[str] = set()  # 開いている画面（menu・menu_close から）
+        self._opener: tuple[float, str] | None = None  # 最後に押した、画面を開くことのある右クリック・キー (時刻, label)
         self._toggle_keys: dict[str, str] = {}  # モーダル → それが出る直前（toggle_key_sec 以内）に押したキー
         self._toggle_tried: set[str] = set()  # 抜けられないときに、出る直前に押したキーをもう一度押したモーダル
         self._trigger: asyncio.Task[None] | None = None
@@ -909,9 +911,26 @@ class FuzzSession:
         if ev.source != "game" or ev.launch != self.launch:
             return
         self._track_toggle(ev)
+        self._track_opened_via(ev)
         timing = edge_timing(ev.kind, ev.data)
         if timing is not None:
             self._maybe_edge(timing)
+
+    def _track_opened_via(self, ev: Event) -> None:
+        """右クリック・キーを押した直後（toggle_key_sec のうち）に新しく開いた画面に、その操作を開き方として覚える
+        （run.opened_via）。押したあとの応答の判定（_normal）でも覚えるが、ほかの変化で応答ありとした時点では画面がまだ
+        出ていないことがある。思い出の一覧を開く道順から最初の右クリックが抜け、バッドエンドの輪で一覧を
+        読みに行く操作を優先できず、同じバッドエンドを 15 分くり返した。"""
+        name = str(ev.data.get("name"))
+        if ev.kind == "menu_close":
+            self._open_menus.discard(name)
+            return
+        if ev.kind != "menu" or name in self._open_menus:
+            return
+        self._open_menus.add(name)
+        if (self._opener is not None and name not in self.run.opened_by and name not in self.run.opened_via
+                and ev.data.get("buttons") and time.monotonic() - self._opener[0] <= float(self.cfg["toggle_key_sec"])):
+            self.run.opened_via[name] = self._opener[1]
 
     def _track_toggle(self, ev: Event) -> None:
         """キーを押した直後に出たモーダルに、そのキーを覚える。ボタンがないまま抜けられなければ、同じキーをもう一度押す
@@ -3497,6 +3516,8 @@ class FuzzSession:
         if pressed is not None:
             self._key_ops.append((time.monotonic(), pressed))
         self._operated(op)
+        if op.target is None and op.kind in OPENER_KINDS and op.group not in ("move", "list", "search"):
+            self._opener = (time.monotonic(), op.label)
         if op.target is not None:
             self.run.labels.add(op.target.label)
             self.run.newly_bright.discard(op.target.label)
