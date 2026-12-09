@@ -21,6 +21,11 @@ locale = "ja-JP"
 # この節を書かなければ、ゲームが値を出した項目をすべて変えさせるものとして扱う
 offered = ["locale", "reveal_speed", "master_volume", "bgm_volume", "sfx_volume", "screen_mode", "resolution"]
 
+# [finish]
+# 届いたらゲームを最後まで遊んだとみなし、ランを終える本文の行・scene（DESIGN.md §9「エンディングに届いたら終える」）。
+# line_id か label で書く（ワイルドカード可）。書かなければ予定の時間まで遊ぶ
+# at = ["main/ending"]
+
 [guard.roles]
 # 役割ごとの区分を、既定値（DESIGN.md §9 ガード）から変えるときだけ書く。
 # to_title = "normal"           # 例: タイトルへ戻るのも通常の操作として押す

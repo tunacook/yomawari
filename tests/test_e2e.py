@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from yomawari import cli
 from yomawari.config import RUN_DEFAULTS, SENSOR_DEFAULTS, BuildConfig
 from yomawari.platform.mac import MacPlatform
+from yomawari.profile import GameSpec
 from yomawari.screen import Screen
 from yomawari.watchdog import Harness, RunOptions
 
@@ -23,12 +24,12 @@ SENSORS = {**SENSOR_DEFAULTS, "log_poll_sec": 0.02, "process_poll_sec": 0.05, "c
 RUN = {**RUN_DEFAULTS, "quit_timeout_sec": 2.0, "max_restarts": 1}
 
 
-def run_harness(tmp_path, mock_app, fake_platform, args, seconds, run_cfg=RUN, screen=None):
+def run_harness(tmp_path, mock_app, fake_platform, args, seconds, run_cfg=RUN, screen=None, spec=None):
     fake_platform.save.mkdir(parents=True)
     (fake_platform.save / "slot1.dat").write_text("original")
     build = BuildConfig("mock", mock_app, args=["--mock-hb", "0.05", *args])
     exe = MacPlatform().resolve_executable(mock_app)
-    h = Harness(build, exe, fake_platform, scaled_rules(SCALE), RULES_PATH, tmp_path / "runs", run_cfg, SENSORS)
+    h = Harness(build, exe, fake_platform, scaled_rules(SCALE), RULES_PATH, tmp_path / "runs", run_cfg, SENSORS, spec=spec)
     return asyncio.run(h.run(RunOptions(hours=seconds / 3600, mode="aging", seed="1", screen=screen)))
 
 
@@ -113,6 +114,38 @@ def test_screen_changed_during_the_run_relaunches(tmp_path, mock_app, fake_platf
             "（起動 #0）") in report
     # 起動し直したあとも変わるモックなので、再起動の上限（1 回）で打ち切る
     assert "起動回数 / 再起動回数 | 2 / 1" in report
+
+
+def test_run_ends_after_the_ending_is_seen(tmp_path, mock_app, fake_platform):
+    # エンディングの行のあと、タイトルから遊び直した行が出たら、予定の時間より前に終える。中断ではない
+    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.5"], 30,
+                    spec=GameSpec(finish_at=["story/ending"]))
+    report = r.report_path.read_text()
+    assert not r.interrupted and r.issues == []
+    assert "エンディング（行 `story/ending:1.0`）に届いたので終えた（予定は " in report
+    assert "| 終わり方 | エンディング（行 `story/ending:1.0`）に届いたので終えた" in report
+    assert "起動回数 / 再起動回数 | 1 / 0" in report and "（中断）" not in report
+    summary = json.loads((r.run_dir / "run.json").read_text())
+    assert summary["duration_sec"] < 15 and summary["finished"]
+    assert [e["kind"] for e in events(r) if e["kind"] in ("finish_reached", "finished")] == ["finish_reached", "finished"]
+    assert_restored(fake_platform, tmp_path)
+
+
+def test_run_ends_some_time_after_the_ending_even_without_replaying(tmp_path, mock_app, fake_platform):
+    # エンディングの行のあと何も出なくても（タイトルで止まったまま）、finish_grace_sec で終える
+    r = run_harness(tmp_path, mock_app, fake_platform,
+                    ["--mock-mode", "ending", "--mock-after", "0.5", "--mock-ending-stays"], 30,
+                    run_cfg={**RUN, "finish_grace_sec": 1.0}, spec=GameSpec(finish_at=["story/ending:*"]))
+    assert not r.interrupted
+    assert "エンディング（行 `story/ending:1.0`）に届いたので終えた" in r.report_path.read_text()
+    assert json.loads((r.run_dir / "run.json").read_text())["duration_sec"] < 15
+
+
+def test_run_without_finish_plays_until_the_deadline(tmp_path, mock_app, fake_platform):
+    # [finish] を書かなければ、エンディングの行に届いても予定の時間まで遊ぶ
+    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.2"], 2)
+    report = r.report_path.read_text()
+    assert "予定どおり終わった" in report and "エンディング" not in report
 
 
 def test_crash_dump_is_c02(tmp_path, mock_app, fake_platform):

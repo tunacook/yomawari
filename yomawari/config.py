@@ -24,6 +24,8 @@ RUN_DEFAULTS: dict[str, Any] = {
     "keep_runs_days": 14,
     "max_restarts": 20,
     "quit_timeout_sec": 10.0,
+    # プロファイルの [finish] at の行に届いたあと、外の行が出なくても、その行を最後に見てからこの秒数でランを終える
+    "finish_grace_sec": 300.0,
     "display_off": False,  # ゲームが起動したあと、画面（ディスプレイ）を消す（macOS: pmset displaysleepnow）。--display-off
     "display_off_delay_sec": 10.0,  # ゲームが起動してから画面を消すまでの時間
     "continue": False,  # ランの最初の起動から、前のランのセーブの続きを遊ぶ（既定ははじめから）。--continue

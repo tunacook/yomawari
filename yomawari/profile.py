@@ -19,8 +19,9 @@ from .fuzz.flow import Flow, parse_flows
 from .fuzz.settings_tour import SETTING_ITEMS
 
 SCREEN_KEYS = ("weight", "silent")
-PROFILE_SECTIONS = ("guard", "screens", "rules", "flow", "locale", "settings")
+PROFILE_SECTIONS = ("guard", "screens", "rules", "flow", "locale", "settings", "finish")
 SETTINGS_KEYS = ("offered",)
+FINISH_KEYS = ("at",)
 
 
 @dataclass
@@ -38,6 +39,9 @@ class GameSpec:
     # ゲームがプレイヤーに変えさせる設定（[settings] offered。パッケージの settings の値の名前）。None なら書いていない
     # （ゲームが値を出した設定すべてを、変えさせるものとして扱う）。書かなかった標準の項目は、ゲームがあえて外したもの
     settings_offered: list[str] | None = None
+    # ここに届いたらゲームを最後まで遊んだとみなし、ランを終える本文の行・scene（[finish] at。ワイルドカード可）。空なら
+    # 予定の時間まで遊ぶ（DESIGN.md §9「エンディングに届いたら終える」）
+    finish_at: list[str] = field(default_factory=list)
     profile_path: Path | None = None
 
 
@@ -116,7 +120,21 @@ def build_spec(profile: dict[str, Any], local: dict[str, Any], profile_path: Pat
         spec.locale = loc.strip()
     if "settings" in doc:
         spec.settings_offered = _settings_offered(doc["settings"])
+    if "finish" in doc:
+        spec.finish_at = _finish_at(doc["finish"])
     return spec
+
+
+def _finish_at(raw: Any) -> list[str]:
+    if not isinstance(raw, dict):
+        raise ConfigError("finish は表にしてください")
+    unknown = sorted(set(raw) - set(FINISH_KEYS))
+    if unknown:
+        raise ConfigError(f"finish: 知らない項目です: {', '.join(unknown)}（{', '.join(FINISH_KEYS)}）")
+    at = raw.get("at", [])
+    if not isinstance(at, list) or not all(isinstance(x, str) and x.strip() for x in at):
+        raise ConfigError("finish.at は本文の行（scene:行）か scene の名前の文字列の配列にしてください（ワイルドカード可）")
+    return [x.strip() for x in at]
 
 
 def _settings_offered(raw: Any) -> list[str] | None:

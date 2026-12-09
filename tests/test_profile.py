@@ -58,6 +58,10 @@ def test_merge_order_and_arrays(tmp_path):
     {"settings": {"offered": "locale"}},
     {"settings": {"offered": ["window_size"]}},  # パッケージの settings にない名前
     {"settings": {"removed": ["auto_delay"]}},
+    {"finish": ["story/ending"]},
+    {"finish": {"at": "story/ending"}},
+    {"finish": {"at": [""]}},
+    {"finish": {"lines": ["story/ending"]}},
 ])
 def test_invalid_profile_is_rejected(profile):
     with pytest.raises(ConfigError):
@@ -169,3 +173,10 @@ def test_settings_offered():
     assert spec.settings_offered == ["locale", "reveal_speed", "resolution"]
     assert build_spec({}, {}).settings_offered is None
     assert build_spec({"settings": {}}, {}).settings_offered is None
+
+
+def test_finish_at():
+    # エンディングとみなす行・scene。書かなければ空（予定の時間まで遊ぶ）
+    assert build_spec({"finish": {"at": ["story/ending", " story/true_end:* "]}}, {}).finish_at == [
+        "story/ending", "story/true_end:*"]
+    assert build_spec({}, {}).finish_at == []

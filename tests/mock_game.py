@@ -11,6 +11,8 @@ Unity と同じく -yomawari があるときだけ [YOMAWARI] 行を出し、-lo
   screen     boot の後に、起動の引数（-screen-width / -screen-height）の大きさで resolution を出す。--mock-resize があれば
              --mock-after 秒後にその大きさ（「WxH」）に変わる。--mock-ignore-screen なら引数を無視して 1280x720 のウィンドウのまま。
              -screen-fullscreen 1 ならフルスクリーン（大きさの引数がなければ 1280x720）
+  ending     --mock-after 秒後に本文の行 story/ending:1.0 を出し、その 0.3 秒後にタイトルから遊び直した行 story/start:1.0 を
+             出す。--mock-ending-stays なら遊び直さず、エンディングの行のあとは何も出さない
 --mock-data-path があれば、boot の data_path にそのパスを出し、--mock-save-after 秒後にそこへセーブ（slot1.dat）を書く
 """
 
@@ -33,6 +35,7 @@ p.add_argument("--mock-resize")
 p.add_argument("--mock-ignore-screen", action="store_true")
 p.add_argument("--mock-data-path")
 p.add_argument("--mock-save-after", type=float, default=1.0)
+p.add_argument("--mock-ending-stays", action="store_true")
 a, _ = p.parse_known_args()
 
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
@@ -97,8 +100,15 @@ if a.mock_mode == "screen":
     w, h = (1280, 720) if a.mock_ignore_screen else (a.screen_width, a.screen_height)
     emit("resolution", w=w, h=h, mode="FullScreenWindow" if full else "Windowed")
 opened = False
+replayed = False
 while True:
     elapsed = time.monotonic() - t0
+    if a.mock_mode == "ending" and not opened and elapsed >= a.mock_after:
+        opened = True
+        emit("line", label="story/ending", line_id="story/ending:1.0", text="おわり")
+    if a.mock_mode == "ending" and opened and not replayed and not a.mock_ending_stays and elapsed >= a.mock_after + 0.3:
+        replayed = True
+        emit("line", label="story/start", line_id="story/start:1.0", text="はじまり")
     if a.mock_mode == "screen" and a.mock_resize and not opened and elapsed >= a.mock_after:
         opened = True
         rw, rh = (int(v) for v in a.mock_resize.split("x"))

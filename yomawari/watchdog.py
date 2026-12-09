@@ -21,6 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -178,6 +179,10 @@ class Harness:
         self._screen_seen: set[int] = set()  # 画面の大きさを一度でも見た起動
         self._screen_abort = ""  # 決めた画面で起動できなかった（ランを止める理由）
         self._fuzz_error = ""  # 操作のループが例外で止まった（ランを止める理由）
+        # エンディング（プロファイルの [finish] at）に届いた行と、その scene の行を最後に見た時刻
+        self._finish_line = ""
+        self._finish_last = 0.0
+        self._finished = ""  # エンディングを見終えた（ランを終える理由）
         self._bus: EventBus | None = None
         self._started = 0.0
         self._last_status = 0.0
@@ -204,6 +209,8 @@ class Harness:
             self._looks.on_event(ev)
         if ev.kind == "resolution" and ev.source == "game" and self._screen is not None:
             self._check_screen(ev)
+        if ev.kind == "line" and ev.source == "game" and self.spec.finish_at:
+            self._check_finish(ev)
         if ev.kind == "boot" and ev.source == "game":
             d = ev.data
             self.roles.build = "/".join(str(d[k]) for k in ("version", "build_guid") if d.get(k)) or None
@@ -246,6 +253,27 @@ class Harness:
         if ev.kind == "proc_exit" and self._restart_req is not None:
             if not ev.data["by_harness"] or self._expect_exit:
                 self._restart_req.set()
+
+    def _check_finish(self, ev: Event) -> None:
+        """エンディング（[finish] at）の行に届いたら覚え、そのあとに外の行が出たら（エンディングを見終えてタイトルから
+        遊び直し始めた）ランを終える。届いたあとは、ゲームを最後まで遊んだので、新しく読む本文が残っていない
+        （遊び直しの時間が、毎回「進めなかった区間」としてレポートに出ていた）。"""
+        d = ev.data
+        places = [str(x) for x in (d.get("line_id"), d.get("label")) if x]
+        if any(fnmatchcase(x, p) for p in self.spec.finish_at for x in places):
+            if not self._finish_line:
+                self._finish_line = str(d.get("line_id") or d.get("label"))
+                self._publish(Event("harness", "finish_reached", {"line_id": self._finish_line}, ev.launch))
+            self._finish_last = time.monotonic()
+        elif self._finish_line:
+            self._finish(ev.launch)
+
+    def _finish(self, launch: int) -> None:
+        if self._finished or self._restart_req is None:
+            return
+        self._finished = f"エンディング（行 `{self._finish_line}`）に届いたので終えた"
+        self._publish(Event("harness", "finished", {"line_id": self._finish_line}, launch))
+        self._restart_req.set()
 
     def _check_screen(self, ev: Event) -> None:
         """--screen: ゲームの画面の大きさ・画面モードが決めたものと違えば、起動し直す。起動したときから違えば、
@@ -356,6 +384,9 @@ class Harness:
             now = time.monotonic()
             self._handle_issues(self.engine.tick(now, launch))
             self._status(now)
+            # エンディングの行のあと、外の行が出ないまま（タイトルなどで止まったまま）でも、しばらくしたら終える
+            if self._finish_line and now - self._finish_last >= float(self.run_cfg["finish_grace_sec"]):
+                self._finish(launch)
             try:
                 await asyncio.wait_for(stop.wait(), timeout=interval)
             except TimeoutError:
@@ -461,7 +492,7 @@ class Harness:
 
     async def _session(self, launch: int, deadline: float, run_dir: Path) -> str:
         """ゲームを1回起動して監視する。戻り値は "restart"、"relaunch"（終了を期待する操作で終わった）、"save_dir"（セーブの
-        場所が退避した場所と違った）か "deadline"。"""
+        場所が退避した場所と違った）、"finished"（エンディングを見終えた）か "deadline"。"""
         log_path = run_dir / ("player.log" if launch == 0 else f"player.{launch}.log")
         self._stopping = False
         self._expect_exit = False
@@ -542,6 +573,8 @@ class Harness:
                 reason = "relaunch" if (self._expect_exit or self._exit_after_op) and ended else "restart"
                 if self._save_moved is not None:
                     reason = "save_dir"
+                if self._finished:
+                    reason = "finished"
             except TimeoutError:
                 pass
         except asyncio.CancelledError:
@@ -786,7 +819,7 @@ class Harness:
                     self.notes.append(self._fuzz_error)
                     interrupted, stop_reason = True, self._fuzz_error
                     break
-                if reason == "deadline":
+                if reason in ("deadline", "finished"):
                     break
                 if reason == "relaunch":
                     # 終了を期待する操作で終わった。再起動の上限には数えない
@@ -881,6 +914,7 @@ class Harness:
                 restarts=self.restarts,
                 interrupted=interrupted,
                 stop_reason=stop_reason,
+                finished=self._finished,
                 harness_notes=self.notes,
                 silent_buttons=self.engine.silent_buttons(),
                 report_cfg=self._report_cfg(),
