@@ -233,6 +233,16 @@ def test_newest_slot_compares_time_only_when_some_date_is_unreadable():
     assert newest_slots({"d": "7. Empty"}) == set()
 
 
+def test_impossible_time_is_not_a_save_stamp():
+    # 数字だけの日時の行を上下逆さまに「80:00:11 90-11-9202」と読んだ。時刻を 24 時間で一周させて比べると「08:00:11」になり、
+    # 前日のセーブより新しいとして選ぶことがある。時刻としてありえないものは日時としない
+    assert stamp_key("3. 80:00:11 90-11-9202") is None
+    assert stamp_key("3. 12:67:00") is None
+    assert stamp_key("3. 80:00 12:30:00") == (0, 0, 0, 12, 30, 0)  # ありえる時刻が後ろにあれば、そちらを使う
+    now = time.mktime((2026, 11, 6, 9, 0, 0, 0, 0, -1))
+    assert newest_slots({"a": "2. 2026-11-05 10:00:00", "b": "3. 80:00:11 90-11-9202"}, now) == {"a"}
+
+
 SAVE_FACTOR = FUZZ_DEFAULTS["save_first_factor"]
 RCLICK = [{"name": n, "rect": [0.4, 0.3 + 0.06 * i, 0.5, 0.35 + 0.06 * i]}
           for i, n in enumerate(["ToSave", "ToLoad", "ToTitle", "ToExit", "CloseButton"])]

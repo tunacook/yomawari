@@ -74,10 +74,14 @@ def _hit(target: Target, texts: list[str], names: list[str]) -> bool:
 def stamp_key(text: str | None) -> tuple[int, ...] | None:
     """スロットの文字の日時を、新しいほど大きくなる並びにする。読めた分だけ使う（日付は OCR で崩れやすいので、時刻だけでも。比べ方は newest_slots）。
 
-    "16. 2026-11-06 10:46:59" → (2026, 11, 6, 10, 46, 59)。日付が読めなければ (0, 0, 0, 10, 46, 59)。"""
+    "16. 2026-11-06 10:46:59" → (2026, 11, 6, 10, 46, 59)。日付が読めなければ (0, 0, 0, 10, 46, 59)。
+
+    時刻としてありえないもの（「80:00:11」。数字だけの行を上下逆さまに読んだ）は日時としない。24 時間で一周させて
+    比べると「08:00:11」になり、本物のセーブより新しいとして選ぶことがある。"""
     if not text:
         return None
-    t = re.search(r"(\d{1,2})\s*[:：]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?", text)
+    t = next((m for m in re.finditer(r"(\d{1,2})\s*[:：]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?", text)
+              if int(m.group(1)) <= 23 and int(m.group(2)) <= 59 and int(m.group(3) or 0) <= 59), None)
     if t is None:
         return None
     d = re.search(r"(20\d\d)\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})", text[:t.start()])
