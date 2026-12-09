@@ -210,8 +210,7 @@ def test_slot_not_reread_after_page_change_keeps_no_old_text():
           | {_label(8): "No.018 2026-11-06 10:46:59"})
     # 前のページへ戻った。スロット 0〜5 は読めたが、6・7 は読めなかった（どちらもセーブが入っている）
     texts = {_label(i): f"No.{i + 1:03d} 2026-11-05 1{i}:00:00" for i in range(6)}
-    s._forget_stale_rows(texts)
-    st.set_read_text(texts)
+    st.set_read_text(s._refresh_stale_rows(texts, []))
     w = _weights(s, st, 0.0)
     assert f"click {_label(6)}" not in w and f"click {_label(7)}" not in w
     assert _label(6) not in run.read_done  # 次に読み直す
@@ -220,8 +219,7 @@ def test_slot_not_reread_after_page_change_keeps_no_old_text():
     _show(st, "SaveLoadUI", LOAD, {_label(i): f"No.{i + 10:03d} Empty" for i in range(9)}
           | {_label(8): "No.018 2026-11-06 10:46:59"})
     texts = {_label(0): "No.010 Emptyl"}
-    s._forget_stale_rows(texts)
-    st.set_read_text(texts)
+    st.set_read_text(s._refresh_stale_rows(texts, []))
     assert _weights(s, st, 0.0)[f"click {_label(6)}"] > 0
 
 

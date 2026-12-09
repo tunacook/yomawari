@@ -2885,28 +2885,40 @@ class FuzzSession:
         before = {t.label: self.state.read_text[t.label] for t in others}
         changed = text_changed(before, after, float(self.cfg["response_text_change_ratio"]))
         if after:
-            self._forget_stale_rows(after)
+            after = self._refresh_stale_rows(after, boxes)
             self.state.set_read_text(after)
             self.publish(Event("harness", "read_text", {"tried": len(others), "texts": after, "after": pressed.label},
                                self.launch))
         return changed
 
-    def _forget_stale_rows(self, texts: dict[str, str]) -> None:
-        """読めた文字が前の文字からはっきり変わった並び（番号だけ違う名前のボタン。ページを替えたスロットなど）で、
-        この回に読めなかったボタンの前の文字を捨て、次に読み直す。
+    def _refresh_stale_rows(self, texts: dict[str, str], boxes: Any) -> dict[str, str]:
+        """読めた文字が前の文字からはっきり変わった並び（番号だけ違う名前のボタン。ページを替えたスロットなど）では、
+        この回に読まなかったボタンも同じ画像から読み直し、texts に足して返す。画像から読めなかったボタンは前の文字を
+        捨て、次に読み直す。
 
         ページを替えた直後は、スロットの一部しか読めないことがある。読めなかったスロットに前のページの文字（「Empty」）が
         残り、空とみなして押して、セーブの入ったスロットをロードし、何章も前に戻った。文字を捨てたスロットは、
-        読めるまで文字を読む前のスロットと同じに扱う（セーブ済みかもしれないので押さない）。"""
+        読めるまで文字を読む前のスロットと同じに扱う（セーブ済みかもしれないので押さない）。
+
+        同じ画像から読み直すのは、見た目の変わったスロットだけを読むと、ほかのスロットの文字を捨てたまま残り、
+        次のページ送りでスロット 1 つの文字しか比べられず、ページが替わったのに「反応しない」としたため。"""
         old = self.state.read_text
         rows = {_slot_stem(k) for k, v in texts.items() if k in old and clearly_changed(old[k], v)}
         if not rows:
-            return
-        stale = {t.label for t in self.state.targets()
-                 if t.kind == "button" and t.label in old and t.label not in texts and _slot_stem(t.label) in rows}
-        if stale:
-            self.state.forget_read_text(stale)
-            self.run.read_done -= stale
+            return texts
+        stale = [t for t in self.state.targets()
+                 if t.kind == "button" and t.label in old and t.label not in texts and _slot_stem(t.label) in rows]
+        if not stale:
+            return texts
+        # ほかのボタンの文字を拾わないよう、この回に読んだボタンと合わせて割り当てる
+        read = [t for t in self.state.targets() if t.label in texts]
+        fresh = {k: v for k, v in assign(boxes, read + stale, float(self.cfg["read_text_min_conf"])).items()
+                 if k not in texts}
+        gone = {t.label for t in stale} - fresh.keys()
+        if gone:
+            self.state.forget_read_text(gone)
+            self.run.read_done -= gone
+        return texts | fresh
 
     async def _ocr(self, read: Callable[[Shot], Any], shot: Shot) -> Any:
         """画面の文字を読む（OS の文字認識）。read_text_timeout_sec で戻らなければ、このランでは読むのをやめて None を返す。
@@ -2956,7 +2968,7 @@ class FuzzSession:
             if t.label in now:
                 run.read_look[t.label] = now[t.label]
         if texts:
-            self._forget_stale_rows(texts)
+            texts = self._refresh_stale_rows(texts, boxes)
             self.state.set_read_text(texts)
             if not run.read_noted:
                 run.read_noted = True
