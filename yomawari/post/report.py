@@ -44,7 +44,6 @@ class RunSummary:
     suspect_error_window_sec: float = 120.0  # 検出のこの秒数前までのエラーログを、手がかりとして項目に並べる
     stop_reason: str = ""  # 中断されたときの理由（手動か、外から止められたか）
     planned_hours: float | None = None  # 予定していた時間
-    finished: str = ""  # エンディング（プロファイルの [finish] at）を見終えて、予定の時間より前に終えた理由
     # レポートの設定（[fuzz] の report_* と stall_report_sec）。ないもの（古い run.json・操作しないモード）は既定値
     report_cfg: dict[str, Any] = field(default_factory=dict)
     settings_offered: list[str] | None = None  # プロファイルの [settings] offered（「設定」の節）。None は書いていない
@@ -90,7 +89,7 @@ def render(summary: RunSummary, issues: list[Issue], run_dir: Path, files: dict[
     out: list[str] = [f"# Yomawari レポート {summary.run_id}", ""]
 
     items = build_items(issues, events, cfg, summary.harness_notes, summary.silent_buttons, focus)
-    stopped = _stopped(summary) if summary.interrupted else _finished(summary) or "予定どおり終わった"
+    stopped = _stopped(summary) if summary.interrupted else "予定どおり終わった"
     prev = load_previous(run_dir, summary.build_name)
     out += render_top(items, events, summary.duration_sec, summary.launches, summary.restarts, stopped, cfg,
                       lambda i: _error_before(i, issues, window), summary.interrupted,
@@ -103,7 +102,6 @@ def render(summary: RunSummary, issues: list[Issue], run_dir: Path, files: dict[
         f"| 開始 / 終了 | {summary.started} / {summary.ended} |",
         f"| 実行時間 | {_hms(summary.duration_sec)}{'（中断）' if summary.interrupted else ''} |",
         *([f"| 終わり方 | {_stopped(summary)} |"] if summary.interrupted else []),
-        *([f"| 終わり方 | {_finished(summary)} |"] if summary.finished and not summary.interrupted else []),
         *([f"| 目的 | {summary.purpose}: {summary.purpose_description} |"] if summary.purpose else []),
         *([f"| 重点的に見るルール | {', '.join(summary.focus)} |"] if summary.focus else []),
         f"| モード / シード | {summary.mode} / {summary.seed} |",
@@ -207,15 +205,6 @@ def _stopped(summary: RunSummary) -> str:
     if summary.planned_hours is None:
         return reason
     return f"{reason}。予定の {summary.planned_hours:g} 時間より前に止めたので、ここまでの結果"
-
-
-def _finished(summary: RunSummary) -> str:
-    """エンディングを見終えて終えたランの終わり方。止まったのではなく、遊び終えたので早く終えたことが分かるように書く。"""
-    if not summary.finished:
-        return ""
-    if summary.planned_hours is None:
-        return summary.finished
-    return f"{summary.finished}（予定は {summary.planned_hours:g} 時間）"
 
 
 def write_report(summary: RunSummary, issues: list[Issue], run_dir: Path) -> Path:

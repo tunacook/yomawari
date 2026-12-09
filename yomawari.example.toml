@@ -24,7 +24,6 @@ open_report = true
 keep_runs_days = 14           # これより前に始めたランを、run の開始時に消す（0 なら消さない。yomawari prune でも消せる）
 max_restarts = 20            # これを超えたらランを打ち切る
 quit_timeout_sec = 10        # 終了要求から強制終了までの待ち時間
-finish_grace_sec = 300       # プロファイルの [finish] at（エンディング）の行のあと、外の行が出なくても、この秒数でランを終える
 display_off = false          # ゲームが起動したあと、画面を消す（macOS: pmset displaysleepnow）。--display-off
 display_off_delay_sec = 10   # ゲームが起動してから画面を消すまでの時間
 continue = false             # ランの最初の起動から、前のランのセーブの続きを遊ぶ（既定ははじめから）。--continue

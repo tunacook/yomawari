@@ -22,8 +22,8 @@ locale = "ja-JP"
 offered = ["locale", "reveal_speed", "master_volume", "bgm_volume", "sfx_volume", "screen_mode", "resolution"]
 
 # [finish]
-# 届いたらゲームを最後まで遊んだとみなし、ランを終える本文の行・scene（DESIGN.md §9「エンディングに届いたら終える」）。
-# line_id か label で書く（ワイルドカード可）。書かなければ予定の時間まで遊ぶ
+# 届いたらゲームを最後まで遊んだとみなす本文の行・scene（DESIGN.md §9「エンディングのあとの遊び直し」）。line_id か label で
+# 書く（ワイルドカード可）。ランは止めずに遊び直し、レポートはそこから先を次の周として、新しく届いたところを数え直す
 # at = ["main/ending"]
 
 [guard.roles]

@@ -533,6 +533,11 @@ def render_top(items: list[Item], events: list[dict], duration_sec: float, launc
     if last is not None:
         d = last["data"]
         out.append(f"- 最後に新しく届いたところ: 行 `{d.get('line_id')}`「{_full(d.get('text'))}」（{str(last['wall'])[11:16]}）")
+    finishes = [e for e in events if e.get("kind") == "finish_reached" and e.get("source") == "harness"]
+    if finishes:
+        at = "、".join(str(e.get("wall", ""))[11:16] for e in finishes)
+        out.append(f"- エンディングに届いた: {len(finishes)} 回（{at}、行 `{(finishes[0].get('data') or {}).get('line_id')}`）。"
+                   "そのあとの遊び直しは、次の周として、新しく届いたところを数え直した")
     stalls = find_stalls(events, float(cfg["stall_report_sec"])) if events else []
     if stalls:
         st = max(stalls, key=lambda s: s.sec)

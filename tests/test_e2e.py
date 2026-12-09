@@ -116,36 +116,21 @@ def test_screen_changed_during_the_run_relaunches(tmp_path, mock_app, fake_platf
     assert "起動回数 / 再起動回数 | 2 / 1" in report
 
 
-def test_run_ends_after_the_ending_is_seen(tmp_path, mock_app, fake_platform):
-    # エンディングの行のあと、タイトルから遊び直した行が出たら、予定の時間より前に終える。中断ではない
-    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.5"], 30,
+def test_ending_is_marked_and_the_run_keeps_playing(tmp_path, mock_app, fake_platform):
+    # エンディングの行に入るたびに finish_reached を残す（続くエンディングの行では残さない）。ランは止めずに遊び直す
+    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.3"], 2,
                     spec=GameSpec(finish_at=["story/ending"]))
+    marks = [e["data"] for e in events(r) if e["kind"] == "finish_reached"]
+    assert marks == [{"line_id": "story/ending:1.0", "count": 1}, {"line_id": "story/ending:1.0", "count": 2}]
     report = r.report_path.read_text()
-    assert not r.interrupted and r.issues == []
-    assert "エンディング（行 `story/ending:1.0`）に届いたので終えた（予定は " in report
-    assert "| 終わり方 | エンディング（行 `story/ending:1.0`）に届いたので終えた" in report
-    assert "起動回数 / 再起動回数 | 1 / 0" in report and "（中断）" not in report
-    summary = json.loads((r.run_dir / "run.json").read_text())
-    assert summary["duration_sec"] < 15 and summary["finished"]
-    assert [e["kind"] for e in events(r) if e["kind"] in ("finish_reached", "finished")] == ["finish_reached", "finished"]
-    assert_restored(fake_platform, tmp_path)
+    assert "予定どおり終わった" in report and "起動回数 / 再起動回数 | 1 / 0" in report
+    assert "- エンディングに届いた: 2 回（" in report and "行 `story/ending:1.0`）。そのあとの遊び直しは、次の周として" in report
 
 
-def test_run_ends_some_time_after_the_ending_even_without_replaying(tmp_path, mock_app, fake_platform):
-    # エンディングの行のあと何も出なくても（タイトルで止まったまま）、finish_grace_sec で終える
-    r = run_harness(tmp_path, mock_app, fake_platform,
-                    ["--mock-mode", "ending", "--mock-after", "0.5", "--mock-ending-stays"], 30,
-                    run_cfg={**RUN, "finish_grace_sec": 1.0}, spec=GameSpec(finish_at=["story/ending:*"]))
-    assert not r.interrupted
-    assert "エンディング（行 `story/ending:1.0`）に届いたので終えた" in r.report_path.read_text()
-    assert json.loads((r.run_dir / "run.json").read_text())["duration_sec"] < 15
-
-
-def test_run_without_finish_plays_until_the_deadline(tmp_path, mock_app, fake_platform):
-    # [finish] を書かなければ、エンディングの行に届いても予定の時間まで遊ぶ
-    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.2"], 2)
-    report = r.report_path.read_text()
-    assert "予定どおり終わった" in report and "エンディング" not in report
+def test_without_finish_the_ending_is_not_marked(tmp_path, mock_app, fake_platform):
+    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.2"], 1.5)
+    assert not [e for e in events(r) if e["kind"] == "finish_reached"]
+    assert "エンディングに届いた" not in r.report_path.read_text()
 
 
 def test_crash_dump_is_c02(tmp_path, mock_app, fake_platform):
