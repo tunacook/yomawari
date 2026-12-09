@@ -3133,6 +3133,10 @@ class FuzzSession:
         buttoned_before = self._buttoned_menus()
         # 反応しないと見込んでいるボタンは、何も起きないことを確かめるだけなので、待つ時間を短くする
         quiet = op.target is not None and (op.target.label in self._quiet() or expected is not None)
+        # Enter はフォーカスのあるボタンを押す。流れの手順には、そのボタンを押したとして渡す（一覧の思い出を Enter で
+        # 選ぶと、選んだ思い出が答えの並びに入らず、正解の思い出の言葉で答えたのを外れのはずの答えと記録した）
+        focused = (self.state.selected_target() if op.kind == "key" and op.target is None
+                   and op.arg == self.run.input_style.submit_key else None)
         started = time.monotonic()
         press = Press(key, op.label, started)
         self.run.presses.append(press)
@@ -3168,8 +3172,9 @@ class FuzzSession:
         screen_changed = responded and self.state.screens() != screens_before
         self.run.stats["normal"] += 1
         self.run.decider.feedback(key, op, responded)
-        if op.target is not None:
-            t = op.target
+        if op.target is not None or focused is not None:
+            t = op.target or focused
+            assert t is not None
             done = sum(st.completed for st in self.run.flow.stats.values())
             tracker = self.run.flow
             before = (tracker.active.name if tracker.active else None, tracker.index)

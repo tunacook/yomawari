@@ -1,5 +1,6 @@
 """ゲームの流れ（fuzz/flow.py、プロファイルの [[flow]]）。"""
 
+import asyncio
 import random
 import time
 import tomllib
@@ -12,12 +13,13 @@ from yomawari.fuzz.decider import RandomDecider
 from yomawari.fuzz.flow import FlowTracker, parse_flows
 from yomawari.fuzz.guard import Guard
 from yomawari.fuzz.loop import FuzzRun, FuzzSession
-from yomawari.fuzz.ops import normal_candidates
+from yomawari.fuzz.ops import Op, normal_candidates
 from yomawari.input.pointer import Pointer
 from yomawari.profile import build_spec
 from yomawari.sensors.window import ScreenRect, WindowInfo
 from yomawari.state import GameState
 
+from .test_looks import _Mouse
 from .test_window import FakeWindows
 
 # Rachel の「質問に答える」（ゲームが開いた思い出の一覧で思い出を選ぶ → 読む → 言葉を選んで答える）
@@ -1944,6 +1946,24 @@ def test_picking_off_the_known_answer_goes_back_to_pick_again():
     assert w["click EpisodeUI/ReadEpisodeButton"] == click * k
     assert w["click EpisodeUI/CloseEpisodeButton"] < click * k
     assert not any("正解に沿う" in n for n in run.notes)
+
+
+def test_picking_by_enter_on_the_focused_slot_counts_as_picking_it():
+    # 一覧の思い出を、フォーカスがあるところで Enter を押して選んだ。押したボタンのない操作でも、フォーカスのあった
+    # 思い出を選んだとする（選んだ思い出が答えの並びに入らず、正解の思い出の言葉で答えたのを外れのはずの答えと記録した）
+    def enter(focus):
+        s, st, run = _known_answer_question(["No.002*", "空"])
+        mouse = _Mouse()
+        mouse.key = lambda name: _only(st, "EpisodeUI", SUMMARY)  # Enter で要約が開く
+        s.pointer.driver = mouse
+        _feed(st, "resolution", w=2000, h=1000)
+        if focus is not None:
+            _feed(st, "selected", menu="AlbumUI", name="AlbumSlot (Clone)", nth=focus)
+        asyncio.run(s._normal(Op("key", arg="enter"), "modal:AlbumUI", False))
+        return run.flow.path
+
+    assert enter(1) == [f"{SLOT}#1"]
+    assert enter(None) == []  # フォーカスが分からなければ、何も選んでいない
 
 
 def test_known_answer_answered_earlier_in_the_run_is_not_spent():
