@@ -1646,6 +1646,7 @@ class UniformScreenDetector(Detector):
         self.line: str | None = None
         self.scene: str | None = None
         self.since: tuple[float, str, list[int]] | None = None  # 単色が始まった frame（時刻・wall・色）
+        self.wait_until = 0.0  # ゲームが秒数を決めて待ち終わる時刻
         self.fired: set[str] = set()
 
     def _place(self) -> str:
@@ -1676,6 +1677,14 @@ class UniformScreenDetector(Detector):
             elif ev.kind == "load":
                 self.loading = d.get("phase") == "start"
                 self.since = None
+            elif ev.kind == "command" and d.get("name") == "wait":
+                # ゲームが秒数を決めて待つあいだは、意図して画面を見せている（章の終わりに暗転して数秒待つ演出を、
+                # 画面が単色のまま止まったとした）。描く処理が止まっていれば、待ち終わったあとも単色が続くので、そこから数える。
+                # 入力を待つ（秒数でない）ときは数える
+                try:
+                    self.wait_until = max(self.wait_until, ev.t + float(str(d.get("target"))))
+                except ValueError:
+                    pass
             if ev.kind == "menu" and d.get("name"):
                 if d.get("modal") and not d.get("buttons"):
                     self.covers.add(str(d["name"]))
@@ -1698,7 +1707,8 @@ class UniformScreenDetector(Detector):
         uniform, ink = d.get("uniform"), d.get("ink")
         # 単色でも、文字などが描かれていれば数えない（黒い背景に本文だけ、など）。ink がなければ確かめられないので数えない
         if (uniform is None or uniform < self.share or ink is None or ink >= self.ink or not self.shown
-                or self.transitions or self.covers or self.loading or self.away or self._ignored()):
+                or self.transitions or self.covers or self.loading or self.away or ev.t < self.wait_until
+                or self._ignored()):
             self.since = None
             return []
         color = [int(c) for c in d.get("color") or [0, 0, 0]]
