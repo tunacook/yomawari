@@ -21,6 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -178,6 +179,8 @@ class Harness:
         self._screen_seen: set[int] = set()  # 画面の大きさを一度でも見た起動
         self._screen_abort = ""  # 決めた画面で起動できなかった（ランを止める理由）
         self._fuzz_error = ""  # 操作のループが例外で止まった（ランを止める理由）
+        self._in_finish = False  # いまエンディング（プロファイルの [finish] at）の行にいる
+        self._finishes = 0  # このランでエンディングに届いた回数
         self._bus: EventBus | None = None
         self._started = 0.0
         self._last_status = 0.0
@@ -204,6 +207,8 @@ class Harness:
             self._looks.on_event(ev)
         if ev.kind == "resolution" and ev.source == "game" and self._screen is not None:
             self._check_screen(ev)
+        if ev.kind == "line" and ev.source == "game" and self.spec.finish_at:
+            self._check_finish(ev)
         if ev.kind == "boot" and ev.source == "game":
             d = ev.data
             self.roles.build = "/".join(str(d[k]) for k in ("version", "build_guid") if d.get(k)) or None
@@ -246,6 +251,18 @@ class Harness:
         if ev.kind == "proc_exit" and self._restart_req is not None:
             if not ev.data["by_harness"] or self._expect_exit:
                 self._restart_req.set()
+
+    def _check_finish(self, ev: Event) -> None:
+        """エンディング（[finish] at）の行に入ったら、`finish_reached` を残す。レポートは、ここから先をはじめからの遊び直し
+        （次の周）として、新しく届いたところを数え直す（遊び直しの時間が、毎回「進めなかった区間」として出ていた）。"""
+        d = ev.data
+        places = [str(x) for x in (d.get("line_id"), d.get("label")) if x]
+        inside = any(fnmatchcase(x, p) for p in self.spec.finish_at for x in places)
+        if inside and not self._in_finish:
+            self._finishes += 1
+            self._publish(Event("harness", "finish_reached",
+                                {"line_id": d.get("line_id"), "count": self._finishes}, ev.launch))
+        self._in_finish = inside
 
     def _check_screen(self, ev: Event) -> None:
         """--screen: ゲームの画面の大きさ・画面モードが決めたものと違えば、起動し直す。起動したときから違えば、

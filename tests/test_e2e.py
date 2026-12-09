@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from yomawari import cli
 from yomawari.config import RUN_DEFAULTS, SENSOR_DEFAULTS, BuildConfig
 from yomawari.platform.mac import MacPlatform
+from yomawari.profile import GameSpec
 from yomawari.screen import Screen
 from yomawari.watchdog import Harness, RunOptions
 
@@ -23,12 +24,12 @@ SENSORS = {**SENSOR_DEFAULTS, "log_poll_sec": 0.02, "process_poll_sec": 0.05, "c
 RUN = {**RUN_DEFAULTS, "quit_timeout_sec": 2.0, "max_restarts": 1}
 
 
-def run_harness(tmp_path, mock_app, fake_platform, args, seconds, run_cfg=RUN, screen=None):
+def run_harness(tmp_path, mock_app, fake_platform, args, seconds, run_cfg=RUN, screen=None, spec=None):
     fake_platform.save.mkdir(parents=True)
     (fake_platform.save / "slot1.dat").write_text("original")
     build = BuildConfig("mock", mock_app, args=["--mock-hb", "0.05", *args])
     exe = MacPlatform().resolve_executable(mock_app)
-    h = Harness(build, exe, fake_platform, scaled_rules(SCALE), RULES_PATH, tmp_path / "runs", run_cfg, SENSORS)
+    h = Harness(build, exe, fake_platform, scaled_rules(SCALE), RULES_PATH, tmp_path / "runs", run_cfg, SENSORS, spec=spec)
     return asyncio.run(h.run(RunOptions(hours=seconds / 3600, mode="aging", seed="1", screen=screen)))
 
 
@@ -113,6 +114,23 @@ def test_screen_changed_during_the_run_relaunches(tmp_path, mock_app, fake_platf
             "（起動 #0）") in report
     # 起動し直したあとも変わるモックなので、再起動の上限（1 回）で打ち切る
     assert "起動回数 / 再起動回数 | 2 / 1" in report
+
+
+def test_ending_is_marked_and_the_run_keeps_playing(tmp_path, mock_app, fake_platform):
+    # エンディングの行に入るたびに finish_reached を残す（続くエンディングの行では残さない）。ランは止めずに遊び直す
+    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.3"], 2,
+                    spec=GameSpec(finish_at=["story/ending"]))
+    marks = [e["data"] for e in events(r) if e["kind"] == "finish_reached"]
+    assert marks == [{"line_id": "story/ending:1.0", "count": 1}, {"line_id": "story/ending:1.0", "count": 2}]
+    report = r.report_path.read_text()
+    assert "予定どおり終わった" in report and "起動回数 / 再起動回数 | 1 / 0" in report
+    assert "- エンディングに届いた: 2 回（" in report and "行 `story/ending:1.0`）。そのあとの遊び直しは、次の周として" in report
+
+
+def test_without_finish_the_ending_is_not_marked(tmp_path, mock_app, fake_platform):
+    r = run_harness(tmp_path, mock_app, fake_platform, ["--mock-mode", "ending", "--mock-after", "0.2"], 1.5)
+    assert not [e for e in events(r) if e["kind"] == "finish_reached"]
+    assert "エンディングに届いた" not in r.report_path.read_text()
 
 
 def test_crash_dump_is_c02(tmp_path, mock_app, fake_platform):

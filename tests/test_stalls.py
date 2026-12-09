@@ -39,3 +39,29 @@ def test_stall_until_run_end_and_none():
     stalls = find_stalls(ev, 300)
     assert stalls[0].ended == "ランが終わるまで進まなかった"
     assert find_stalls(ev, 0) == []
+
+
+def test_replay_after_the_ending_is_counted_as_the_next_lap():
+    # エンディングに届いたあと、タイトルからはじめから遊び直した。読んだ本文でも、次の周として新しく届いたところに数える
+    lap = [("story/s1:1", "はじまり"), ("story/s1:2", "つづき"), ("story/s2:1", "次の章")]
+    ev = [_ev(0, "launch", "harness")]
+    ev += [_ev(1 + i, "line", line_id=lid, text=text) for i, (lid, text) in enumerate(lap)]
+    ev += [_ev(10, "line", line_id="story/ending:1", text="おわり"),
+           _ev(10, "finish_reached", "harness", line_id="story/ending:1", count=1)]
+    ev += [_ev(200 * (i + 1), "line", line_id=lid, text=text) for i, (lid, text) in enumerate(lap)]
+    assert find_stalls(ev, 300) == []
+    # エンディングに届いていなければ、遊び直しは読み直しなので、ランが終わるまで進まなかった区間になる
+    plain = [e for e in ev if e["kind"] != "finish_reached"]
+    stalls = find_stalls(plain, 300)
+    assert len(stalls) == 1 and stalls[0].line_id == "story/ending:1" and stalls[0].reread == 3
+
+
+def test_a_stall_in_the_next_lap_is_still_reported():
+    # 2 周目で本当に止まったら、ふだんどおり出す
+    ev = [_ev(0, "launch", "harness"), _ev(1, "line", line_id="story/s1:1", text="はじまり"),
+          _ev(10, "line", line_id="story/ending:1", text="おわり"),
+          _ev(10, "finish_reached", "harness", line_id="story/ending:1", count=1),
+          _ev(20, "line", line_id="story/s1:1", text="はじまり"),
+          _ev(30, "op", "harness", kind="advance", label="advance"), _ev(900, "heartbeat", "harness")]
+    stalls = find_stalls(ev, 300)
+    assert len(stalls) == 1 and stalls[0].line_id == "story/s1:1" and stalls[0].ended == "ランが終わるまで進まなかった"

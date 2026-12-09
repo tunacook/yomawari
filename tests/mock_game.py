@@ -11,6 +11,8 @@ Unity と同じく -yomawari があるときだけ [YOMAWARI] 行を出し、-lo
   screen     boot の後に、起動の引数（-screen-width / -screen-height）の大きさで resolution を出す。--mock-resize があれば
              --mock-after 秒後にその大きさ（「WxH」）に変わる。--mock-ignore-screen なら引数を無視して 1280x720 のウィンドウのまま。
              -screen-fullscreen 1 ならフルスクリーン（大きさの引数がなければ 1280x720）
+  ending     --mock-after 秒後にエンディングの行 story/ending:1.0・2.0 を出し、タイトルから遊び直した行 story/start:1.0 を
+             出してから、もう一度エンディングの行 story/ending:1.0 を出す（2 周）
 --mock-data-path があれば、boot の data_path にそのパスを出し、--mock-save-after 秒後にそこへセーブ（slot1.dat）を書く
 """
 
@@ -99,6 +101,11 @@ if a.mock_mode == "screen":
 opened = False
 while True:
     elapsed = time.monotonic() - t0
+    if a.mock_mode == "ending" and not opened and elapsed >= a.mock_after:
+        opened = True
+        for label, n, text in [("ending", 1, "おわり"), ("ending", 2, "おしまい"), ("start", 1, "はじまり"),
+                               ("ending", 1, "おわり")]:
+            emit("line", label=f"story/{label}", line_id=f"story/{label}:{n}.0", text=text)
     if a.mock_mode == "screen" and a.mock_resize and not opened and elapsed >= a.mock_after:
         opened = True
         rw, rh = (int(v) for v in a.mock_resize.split("x"))

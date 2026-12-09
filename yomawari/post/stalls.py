@@ -6,6 +6,10 @@ events.jsonl から、新しい本文の行・scene・選択肢に届かない�
 
 ゲームの流れ（fuzz/flow.py。Rachel の「質問に言葉で答える」で思い出を読むなど）の途中で届いた新しい本文は、
 先へ進んだとはみなさない（思い出を読むたびに区間が切れて、同じ質問で 80 分止まったことが見えなくなるため）。流れの中で新しく読んだ行の数は、手がかりとして出す。
+
+ハーネスがエンディング（プロファイルの [finish] at）に届いたと残したら（`finish_reached`）、そこから先は、はじめからの遊び直し
+（次の周）として、届いたところを数え直す。遊び直しでは読んだ本文しか出ないので、数え直さないと、エンディングのあとの時間が
+毎回「進めなかった区間」として出ていた。
 """
 
 from __future__ import annotations
@@ -123,6 +127,8 @@ def find_stalls(events: list[dict], min_sec: float) -> list[Stall]:
         place = _place(ev)
         if k == "flow" and ev.get("source") == "harness":
             in_flow = (ev.get("data") or {}).get("flow") is not None
+        if k == "finish_reached" and ev.get("source") == "harness":
+            seen.clear()  # 次の周
         if ev.get("source") == "game":
             if k == "scene":
                 scene = (ev.get("data") or {}).get("name") or scene
