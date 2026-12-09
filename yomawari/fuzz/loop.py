@@ -1302,6 +1302,11 @@ class FuzzSession:
         # （言葉を選ぶ → 「この言葉で答える」の画面から一覧へ戻る、を 3 時間 15 分くり返した）
         spent = (step is not None and tracker.spent() and not tracker.all_spent()
                  and (not step.picks or not options))
+        if spent and not wrong and self._on_answer():
+            # 正解に沿う枝は、このランで一度答えて試し終えていても戻らない。選ぶ手順では正解を選び直す（上の fresh）ので、
+            # その先で戻ると、選んでは戻るをくり返す（ランの序盤に正しく答えた質問へ何時間もあとに戻り、正解の言葉を
+            # 選んでは「答えを決める」をやめて戻り、流れから外れて 1 時間進めなかった）
+            spent = False
         if wrong and spent and not tracker.dead_path():
             # わざと外れを答える: 外れと分かっている枝でも、そのまま答える（行き止まりの枝だけ戻る）。戻ると、同じ思い出の
             # 言葉を選んでは戻る、をくり返す（外れを答えるまでに、言葉を選んでは戻るのを 1 分半続けた）
@@ -1755,6 +1760,21 @@ class FuzzSession:
         if learned:
             return {o for o in options if any(len(r) > depth and r[:depth] == path and r[depth] == o for r in learned)}
         return set() if answers else None
+
+    def _on_answer(self) -> bool:
+        """いままで選んだものが、正解の組み合わせ（の途中まで）に沿うか。その先でこのランにゲームが外れと判定したものが
+        あれば、沿うとしない（正解の照らし方を誤ったとき、同じ外れを答え続けないため）。"""
+        tracker = self.run.flow
+        ctx, path = tracker.ctx, tuple(tracker.path)
+        if ctx is None or not path:
+            return False
+        if any(c == ctx and p[:len(path)] == path for c, p in tracker.wrong_now):
+            return False
+        answers = self._profile_answers()
+        if answers:
+            return any(len(a.pick) >= len(path) and all(self._picked(p, a.pick[k]) for k, p in enumerate(path))
+                       for a in answers)
+        return any(r[:len(path)] == path for r in tracker.known_right())
 
     def _off_answer(self) -> bool:
         """正解が分かっている質問で、前の選ぶ手順で正解に沿う候補が見えていたのに、別のものを選んでいるか。

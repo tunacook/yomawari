@@ -1946,6 +1946,27 @@ def test_picking_off_the_known_answer_goes_back_to_pick_again():
     assert not any("正解に沿う" in n for n in run.notes)
 
 
+def test_known_answer_answered_earlier_in_the_run_is_not_spent():
+    # ランの序盤に正しく答えた質問へ、何時間もあとに戻った。正解の組み合わせは試し終えた枝として覚えていたので、
+    # 正解の言葉を選ぶ手順では選び（正解は試し終えた枝でも選ぶ）、その先の手順では試し終えたとして戻る、を
+    # くり返して流れから外れ、1 時間進めなかった。正解に沿う枝は、このランで外れと判定されていなければ試し終えたとしない
+    k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
+    s, st, run = _known_answer_question(["No.002*", "空"])
+    run.flow.pressed(f"{SLOT}#1", "AlbumSlot (Clone)", True)
+    tr = run.flow
+    tr.options[(tr.ctx, (f"{SLOT}#1",))] = {FRAG}
+    tr.leaves.add((tr.ctx, (f"{SLOT}#1", FRAG)))  # 序盤に答えた
+    assert tr.spent()
+    _only(st, "EpisodeUI", SUMMARY)
+    w = _weights(s, st)
+    assert w["click EpisodeUI/ReadEpisodeButton"] == click * k
+    assert w["click EpisodeUI/CloseEpisodeButton"] < click * k
+    # このランで外れと判定された正解（プロファイルの正解が古いなど）なら、これまでどおり戻る
+    tr.wrong_now.add((tr.ctx, (f"{SLOT}#1", FRAG)))
+    w = _weights(s, st)
+    assert w["click EpisodeUI/CloseEpisodeButton"] == click * k
+
+
 def test_picking_another_while_the_known_answer_is_not_shown_goes_on():
     # 正解の思い出がまだ一覧にない（伏せ字・まだ開示されていない）: ほかの思い出を選んでも、外れとみなさず進める
     k, click = FUZZ_DEFAULTS["flow_factor"], FUZZ_DEFAULTS["weights"]["click"]
