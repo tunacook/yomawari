@@ -204,3 +204,20 @@ def test_v01_next_step_says_what_to_look_at():
     from yomawari.post.nextstep import BY_RULE
     short, long = BY_RULE["V-01"]
     assert short == "画面を見て、何も描かれていなかったか判断する" and "ignore_lines" in long
+
+
+def test_v01_not_counted_while_the_game_waits_for_seconds(repo_rules):
+    """章の終わりに暗転して、ゲームが秒数を決めて待つ（3 秒 + 1 秒 + 6 秒）演出を、単色のまま止まったとした。
+    待つあいだは数えず、待ち終わっても単色が続けば数える。"""
+    base = [ev("launch", 0, source="harness"), ev("line", 1, line_id="a:1", text="x")]
+    waits = [ev("command", 2, name="wait", target="3.0"), ev("command", 5, name="wait", target="1.0"),
+             ev("command", 6, name="wait", target="6.0")]
+    e = Engine({"V-01": repo_rules["V-01"]})
+    assert run(e, base + waits + [frame(t + 0.5) for t in range(2, 12)]) == []
+    # 待ち終わったあとも単色が続いた
+    e = Engine({"V-01": repo_rules["V-01"]})
+    issues = run(e, base + waits + [frame(t + 0.5) for t in range(2, 16)])
+    assert len(issues) == 1 and issues[0].evidence["sec"] >= 3
+    # 入力を待つ（秒数でない）ときは数える
+    e = Engine({"V-01": repo_rules["V-01"]})
+    assert len(run(e, base + [ev("command", 2, name="wait", target="i")] + [frame(t) for t in range(2, 8)])) == 1
