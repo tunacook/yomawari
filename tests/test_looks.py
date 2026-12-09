@@ -765,6 +765,46 @@ def test_text_change_in_same_screen_counts_as_response():
     assert not [e.data for e in events if e.kind == "op_result"][-1]["responded"]
 
 
+def test_page_change_rereads_whole_row_from_the_same_shot():
+    # ページを替えたとき、見た目の変わったスロット 1 つだけを読み、ほかのスロットの前のページの文字を捨てたままにした。
+    # 次のページ送りではスロット 1 つの文字しか比べられず、ページが替わったのに「反応しない」（S-05）とした。
+    # 文字がはっきり変わった並びは、同じ画像からほかのスロットも読み直す
+    from yomawari.fuzz.ops import Op
+
+    slots = [_slot(i) for i in range(3)]
+    pages = [Target("button", "AlbumUI", f"Page0{n}", (0.1 * n, 0.8, 0.1 * n + 0.05, 0.9)) for n in (1, 2)]
+    shot = _shot([(x.rect, 120) for x in slots])
+    st = GameState()
+    st.feed(Event("game", "resolution", {"w": 2000, "h": 1000}, 0))
+    st.feed(Event("game", "menu", {"name": "AlbumUI", "modal": True, "buttons": [
+        {"name": "Slot", "rect": list(x.rect)} for x in slots] + [{"name": p.name, "rect": list(p.rect)} for p in pages]},
+        0))
+    windows = FakeWindows(WindowInfo(1, ScreenRect(0, 0, 1000, 500), True), front=1, shot=shot)
+    run = FuzzRun(mode="random", decider=RandomDecider(random.Random(1), 0.2), guard=Guard({}),
+                  rng=random.Random(1), cfg=CFG, response_timeout=0.1)
+    events = []
+    s = FuzzSession(run, st, Pointer(windows, _Mouse(), 1, st, activate_wait=0), events.append, 0, lambda _: None)
+
+    def boxes(words):
+        return [(w, 0.9, (x.rect[0] + 0.01, x.rect[1] + 0.01, x.rect[2] - 0.01, x.rect[1] + 0.05))
+                for w, x in zip(words, slots)]
+
+    windows.texts = boxes(["No.001 Empty", "No.002 Empty", "No.003 Empty"])
+    asyncio.run(s._look())
+    # 前のページへ替わり、見た目が変わった（絵の入った）スロットだけを読み直す
+    windows.texts = boxes(["No.010 Empty", "No.011 Empty", "No.012 2026-11-06 10:46:59"])
+    run.read_done.discard("AlbumUI/Slot#2")
+    asyncio.run(s._look())
+    assert st.read_text["AlbumUI/Slot"] == "No.010 Empty" and st.read_text["AlbumUI/Slot#1"] == "No.011 Empty"
+    # 次のページ送りでは、並びの全部の文字を比べられる
+    target = next(t for t in st.targets() if t.name == "Page01")
+    s.pointer.driver.click = lambda *a, **k: setattr(
+        windows, "texts", boxes(["No.001 Empty", "No.002 Empty", "No.003 Empty"]))
+    asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
+    res = [e.data for e in events if e.kind == "op_result"][-1]
+    assert res["responded"] and res["texts_changed"]
+
+
 def test_text_change_while_the_list_is_scrolling_is_not_a_response():
     # ドラッグの慣性で一覧が動いているあいだに、ロック中のスロットを押した。文字が変わって見えたのはスクロールのせいなのに
     # 反応したとし、そのあと同じスロットが反応しなかったのを S-05 にした。押したボタンが動いていたら、文字で反応を見ない
