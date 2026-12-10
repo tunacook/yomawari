@@ -208,6 +208,27 @@ def test_title_return_and_resolution_change_confirm_last_press():
     assert book.entries["SettingsUI/Item 2"].role == "system_setting"
 
 
+def test_resolution_change_while_pressing_confirms_the_button_being_pressed():
+    # 解像度を変えるボタンを押す入力を送り終える前に、解像度が変わったイベントが届いた。一つ前に押した、設定の画面を
+    # 開くボタンを画面の設定を変えるボタンと確定し、ふだんの操作で押さなくなった
+    s, st, book, _, _ = _session()
+    _feed(s, st, "resolution", w=1000, h=500, mode="Windowed")
+    _feed(s, st, "menu", name="SettingsUI", modal=True,
+          buttons=[{"name": "FullScreen", "rect": [0.4, 0.4, 0.6, 0.5]}])
+    s.run.last_press = ("MenuUI/ToSettings", time.monotonic())  # 設定の画面を開いたボタン
+    driver = RecordingDriver()
+    driver.click = lambda *a, **k: _feed(s, st, "resolution", w=1000, h=500, mode="FullScreenWindow")
+    s.pointer.driver = driver
+    target = next(t for t in st.targets() if t.label == "SettingsUI/FullScreen")
+    assert asyncio.run(s._do(Op("click", target)))
+    assert book.entries["SettingsUI/FullScreen"].role == "system_setting"
+    assert "MenuUI/ToSettings" not in book.entries
+    # 押せなかったときは、前に押したボタンのまま
+    gone = Target("button", "SettingsUI", "Gone", (0.4, 0.6, 0.6, 0.7))
+    assert not asyncio.run(s._do(Op("click", gone)))
+    assert s.run.last_press is not None and s.run.last_press[0] == "SettingsUI/FullScreen"
+
+
 def test_front_change_after_silent_click_confirms_external():
     s, _, book, windows, events = _session(front=2)  # ブラウザが前面に出ている
     asyncio.run(s._check_front("TitleUI/Banner"))

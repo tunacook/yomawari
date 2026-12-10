@@ -3545,11 +3545,18 @@ class FuzzSession:
         # 続けて stale_screen_skips 回送らなかったら、確かめずに送る
         guard = decided is not None and not op.irregular and self._stale_skips < int(self.cfg["stale_screen_skips"])
         async with self._lock:
+            # 押したボタンは、入力を送る前に覚える（役割の確定に使う）。入力を送り終えるまでのあいだにも、押した結果の
+            # イベントが届く。送り終えてから覚えると、解像度を変えるボタンの結果を一つ前に押したボタンのものとし、設定の
+            # 画面を開くボタンを画面の設定を変えるボタンと確定した。ふだんの操作で押さなくなり、設定を変えに行けなかった
+            before = self.run.last_press
+            if op.target is not None and op.target.kind == "button":
+                self.run.last_press = (op.target.label, time.monotonic())
             try:
                 try:
                     self.pointer.expect_ui = decided if guard else None
                     pos = await asyncio.to_thread(self._input, op)
                 except ScreenChanged as e:
+                    self.run.last_press = before
                     self._stale_skips += 1
                     self.publish(Event("harness", "op_skipped", {**op.to_json(), "why": str(e)}, self.launch))
                     return False
@@ -3558,15 +3565,18 @@ class FuzzSession:
                     self._drain_fits()
                 self._stale_skips = 0
             except InputBlocked as e:
+                self.run.last_press = before
                 self.run.stats["error"] += 1
                 if self.run.block(str(e), time.time()):
                     self.publish(Event("harness", "input_blocked", {**op.to_json(), "error": str(e)}, self.launch))
                 blocked = True
             except PointerError as e:
+                self.run.last_press = before
                 self.run.stats["error"] += 1
                 self.publish(Event("harness", "op_error", {**op.to_json(), "error": str(e)}, self.launch))
                 return False
             except Exception as e:  # pyautogui の FailSafe（人がマウスを画面の隅に動かした）など
+                self.run.last_press = before
                 self.run.stopped_reason = f"{type(e).__name__}: {e}"
                 self.publish(Event("harness", "op_stopped", {**op.to_json(), "error": self.run.stopped_reason}, self.launch))
                 return False
@@ -3591,7 +3601,7 @@ class FuzzSession:
                 if self._pressed is not None:
                     self.run.survived.add(self._pressed)
                 self._pressed = op.target.label
-                self.run.last_press = (op.target.label, time.monotonic())
+                self.run.last_press = (op.target.label, time.monotonic())  # 押し終えた時刻から role_window_sec を数える
         data: dict[str, Any] = {**op.to_json(), "trigger": trigger, "pos": pos}
         if self._odds is not None and self._odds[0] == op.label and trigger is None:
             data["odds"] = self._odds[1]  # 選ばれた確率と、確率の高かった候補（どの候補と競り合っていたか）
