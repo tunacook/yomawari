@@ -2318,8 +2318,9 @@ def test_screen_reopened_by_loading_the_save_keeps_the_harness_as_opener():
     game("menu", name="AlbumUI", modal=True, buttons=LIST)
     assert "AlbumUI" not in run.opened_by
 
-    # 読みに行くものが残っていなければ引き継がない（思い出から戻るたびに「思い出を読む」が始まり、読んだことのある
-    # 思い出を続けて読んだ）
+    # 読みに行くものが残っていなければ、「思い出を読む」は始めない（思い出から戻るたびに「思い出を読む」が始まり、
+    # 読んだことのある思い出を続けて読んだ）。ゲームが開いた一覧としても扱わず、質問の流れも始めない（質問が出て
+    # いないのに質問の流れを始め、答えるボタンのない画面で途切れたあと、読んだことのある思い出を続けて読んだ）
     game("menu_close", name="AlbumUI")
     s._sync_lists()
     run.answers_read |= set(next(f for f in run.flow.flows if f.name == "思い出を読む").answers)
@@ -2328,9 +2329,20 @@ def test_screen_reopened_by_loading_the_save_keeps_the_harness_as_opener():
     game("save", slot="EpisodeReturn", phase="start")
     game("menu_close", name="AlbumUI")
     s._sync_lists()
+    run.flow.active = None
+    run.intent = "progress"  # 「画面を見て回る」のあいだは、質問の流れに沿わない（沿わないと、始めないことを確かめられない）
     game("load", slot="EpisodeReturn", phase="start")
     game("menu", name="AlbumUI", modal=True, buttons=LIST)
-    assert "AlbumUI" not in run.opened_by
+    assert run.opened_by.get("AlbumUI") == "MenuUI/ToAlbum"
+    assert started() is None
+    # 閉じたら忘れる。次にゲームが開いた一覧は、質問の流れを始める
+    game("menu_close", name="AlbumUI")
+    s._sync_lists()
+    assert run.restored_idle == set()
+    _line(s, st, "ending/bad:2.0", "どこだっけ？")
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    run.intent = "progress"  # 本文が出たので、目的を選び直していた
+    assert started() == "質問に答える"
 
 
 def test_harness_opening_a_reading_start_screen_remembers_the_route(tmp_path):

@@ -486,13 +486,15 @@ class FlowTracker:
         return bool(here) and not any(fnmatchcase(before, p) for at in here for p in at)
 
     def update(self, state: GameState, opened_by: dict[str, str], now: float, idle_sec: float,
-               retry_lines: int = 0, step_retries: int = 0) -> Step | None:
+               retry_lines: int = 0, step_retries: int = 0, no_start: frozenset[str] = frozenset()) -> Step | None:
         """いまの状態から、流れの始まり・手順の進み・途切れを判定し、いまの手順を返す。
 
         同じ質問・同じ選び方で、同じ手順に step_retries 回より多く入っても先の手順へ進めなければ、その質問をあきらめる
-        （0 ならあきらめない）。"""
+        （0 ならあきらめない）。no_start の画面では、ハーネスが開いた画面で始まる流れを始めない。"""
         if self.active is None:
             for f in self.flows:
+                if f.start.by == "harness" and f.start.screen in no_start:
+                    continue
                 if f.start.match(state, opened_by):
                     ctx = (f.name, (state.line or {}).get("line_id") or state.scene or "")
                     if (self.last_done is not None and self.last_done[0] == f.name
