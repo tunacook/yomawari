@@ -245,7 +245,9 @@ def test_r01_memory_growth_and_r03_threads(repo_rules, repo_perf):
         s.step(1, rss=500 + n * 40 / 300 + (300 if n % 60 < 10 else 0))
     issues = [i for i in s.issues if i.rule_id == "R-01"]
     assert len(issues) == 1 and "下がらずに増え続けて" in issues[0].detail
-    assert "種類ごと" not in issues[0].detail  # パッケージが内訳を出さなければ書かない
+    # パッケージが内訳を出さなければ書かない（C# のヒープはどのパッケージも出す。ここでは増えていない）
+    assert "種類ごとの下限の増え方" not in issues[0].detail
+    assert "C# のヒープの下限はほとんど変わらなかった" in issues[0].detail
 
 
 def test_r01_tells_which_kind_of_memory_grew(repo_rules, repo_perf):
@@ -265,7 +267,23 @@ def test_r01_tells_which_kind_of_memory_grew(repo_rules, repo_perf):
         s.step(1, rss=500 + n * 40 / 300 + (300 if n % 60 < 10 else 0), parts={"mem_audio": 0})
     issues = [i for i in s.issues if i.rule_id == "R-01"]
     assert len(issues) == 1 and "development build でだけ読めるので、このビルドでは分からない" in issues[0].detail
-    assert "ほとんど変わらなかった" not in issues[0].detail
+    assert "どれもほとんど変わらなかった" not in issues[0].detail
+    # 製品版のビルドでも、C# のヒープ（gc_mem）は読める。増え方を書き、ほかの内訳は分からないと書く
+    s = Sim(repo_rules, repo_perf).step(30, parts={"mem_audio": 0, "gc_mem": 150 * MB})
+    for n in range(3900):
+        gc = (150 + n * 10 / 300 + (40 if n % 60 < 10 else 0)) * MB
+        s.step(1, rss=500 + n * 40 / 300 + (300 if n % 60 < 10 else 0), parts={"mem_audio": 0, "gc_mem": gc})
+    issues = [i for i in s.issues if i.rule_id == "R-01"]
+    assert len(issues) == 1
+    assert ("同じ区間で、C# のヒープの下限は +110MB。ほかの種類ごとの内訳は development build でだけ読めるので"
+            in issues[0].detail)
+    assert issues[0].evidence["parts"]["gc_mem"] == pytest.approx(110, abs=0.5)
+    # C# のヒープが増えていなければ、そう書く（増えたのはほかのところ）
+    s = Sim(repo_rules, repo_perf).step(30, parts={"mem_audio": 0, "gc_mem": 150 * MB})
+    for n in range(3900):
+        s.step(1, rss=500 + n * 40 / 300 + (300 if n % 60 < 10 else 0), parts={"mem_audio": 0, "gc_mem": 150 * MB})
+    issues = [i for i in s.issues if i.rule_id == "R-01"]
+    assert len(issues) == 1 and "C# のヒープの下限はほとんど変わらなかった" in issues[0].detail
 
 
 def test_r01_memory_that_is_released_is_not_reported(repo_rules, repo_perf):

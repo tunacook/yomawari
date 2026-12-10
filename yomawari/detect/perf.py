@@ -45,11 +45,13 @@ PRESSURE = ("normal", "warning", "critical")
 MEMS = ("rss", "total", "gfx")
 MEM_JA = {"rss": "RSS", "total": "Total Used Memory", "gfx": "Gfx Used Memory"}
 METRIC_JA = {"fps": "FPS", "cpu": "CPU", "gpu": "GPU", **MEM_JA}
-# heartbeat の種類ごとのメモリ（バイト）と数。R-01 で、何が増えたかを書く（development build でだけ読めるものが多い）
-PART_MEM = {"mem_tex": "テクスチャ", "mem_mesh": "メッシュ", "mem_mat": "マテリアル", "mem_audio": "音声"}
+# heartbeat の種類ごとのメモリ（バイト）と数。R-01 で、何が増えたかを書く（development build でだけ読めるものが多い）。
+# C# のヒープ（gc_mem）は製品版のビルドでも読めるので、製品版でも、どこから調べ始めるかの手がかりになる
+PART_MEM = {"gc_mem": "C# のヒープ", "mem_tex": "テクスチャ", "mem_mesh": "メッシュ", "mem_mat": "マテリアル",
+            "mem_audio": "音声"}
 PART_COUNT = {"n_tex": "テクスチャ", "n_mesh": "メッシュ", "n_mat": "マテリアル", "n_asset": "アセット",
               "n_go": "GameObject", "n_obj": "オブジェクト"}
-RELEASE_PARTS = frozenset({"mem_audio"})  # 製品版のビルドでも読める種類
+RELEASE_PARTS = frozenset({"gc_mem", "mem_audio"})  # 製品版のビルドでも読める種類
 
 
 @dataclass
@@ -1088,8 +1090,13 @@ def _parts_growth(first: list[Sample], last: list[Sample]) -> tuple[str, dict[st
     if not diff:
         return "", {}
     if not set(diff) - RELEASE_PARTS:
-        # 製品版のビルドで読めるのは音声だけ（0 のまま）なので、「どれも変わらなかった」と書くと誤解させる
-        return "。種類ごとの内訳は development build でだけ読めるので、このビルドでは分からない", diff
+        # 製品版のビルドで読めるのは C# のヒープと音声（0 のまま）だけなので、「どれも変わらなかった」と書くと誤解させる。
+        # C# のヒープの増え方だけを書く
+        head = ""
+        if (gc := diff.get("gc_mem")) is not None:
+            head = (f"。同じ区間で、C# のヒープの下限は {gc:+.0f}MB" if abs(gc) >= 1
+                    else "。同じ区間で、C# のヒープの下限はほとんど変わらなかった")
+        return head + "。ほかの種類ごとの内訳は development build でだけ読めるので、このビルドでは分からない", diff
     mems = sorted((k for k in PART_MEM if abs(diff.get(k, 0)) >= 1), key=lambda k: -diff[k])
     words = [f"{PART_MEM[k]} {diff[k]:+.0f}MB" for k in mems]
     words += [f"{PART_COUNT[k]}の数 {diff[k]:+.0f}" for k in PART_COUNT if diff.get(k)]
