@@ -194,6 +194,10 @@ class FuzzRun:
     # オンになったあとは、もう一度押しても何も起きないことがあるので、応答確認に使わない
     # （押してロードに切り替えたタブを応答確認で押し直し、S-01 にした）
     switches: set[str] = field(default_factory=set)
+    # ページ・タブのボタン（label）→ 押してほかのボタンの文字が変わったときの、同じ画面のボタンの文字。いまの文字が
+    # これと同じなら、そのページはもう出ていて、押しても何も起きないのが正しい（出ているページのボタンを 3 回押して、
+    # 反応しないので S-05 にした）
+    switch_views: dict[str, dict[str, str]] = field(default_factory=dict)
     # 押すと設定の値だけが変わったボタン（label）→ 変わった設定と、押したあとの値。同じ値のときに押して反応しないのは、
     # 「選ばれている値を押しても作用しない」ことを確かめた押下で、不具合としない（選ばれている
     # 言語・文字の速さの選択肢を押して S-05 にした）
@@ -2615,7 +2619,8 @@ class FuzzSession:
 
     def _expected_silent(self, t: Target | None) -> str | None:
         """押しても反応しないのが正しい押下か。プロファイルの silent に書いたボタンは profile、押すと設定の値だけが
-        変わるボタンで、その値がもう選ばれているときは already_set。押すのはやめない（作用しないことを確かめる）。"""
+        変わるボタンで、その値がもう選ばれているときは already_set、ページ・タブのボタンで、押したときに出たページが
+        もう出ているときは already_shown。押すのはやめない（作用しないことを確かめる）。"""
         if t is None or t.kind != "button":
             return None
         if t.key in self.run.silent_spec:
@@ -2624,6 +2629,12 @@ class FuzzSession:
         now = self.state.settings or {}
         if effect and all(now.get(k) == v for k, v in effect.items()):
             return "already_set"
+        view = self.run.switch_views.get(t.label)
+        if view:
+            texts = {k: v for k, v in self.state.read_text.items() if k in view}
+            # 比べられる文字が 2 つ未満なら決めない（1 つだけでは、読み取りの揺れと区別できない）
+            if len(texts) >= 2 and not text_changed(view, texts, float(self.cfg["response_text_change_ratio"])):
+                return "already_shown"
         return None
 
     def _confirm_silent(self, reason: str, t: Target) -> None:
@@ -2631,9 +2642,13 @@ class FuzzSession:
         run.expected_silent[(reason, t.label)] += 1
         if run.expected_silent[(reason, t.label)] > 1:
             return
-        why = ("プロファイルの silent に書いてある" if reason == "profile"
-               else "押すと選ばれる設定の値（" + "、".join(f"{k}={v}" for k, v in run.setting_effects[t.label].items())
-               + "）がもう選ばれていた")
+        if reason == "profile":
+            why = "プロファイルの silent に書いてある"
+        elif reason == "already_shown":
+            why = "押すと出るページ（ほかのボタンの文字）がもう出ていた"
+        else:
+            why = ("押すと選ばれる設定の値（" + "、".join(f"{k}={v}" for k, v in run.setting_effects[t.label].items())
+                   + "）がもう選ばれていた")
         run.notes.append(f"`{t.label}` は{why}ので、押して作用しないことを確かめた（反応しなくても検出しない。"
                          f"起動 #{self.launch}）")
 
@@ -3204,6 +3219,10 @@ class FuzzSession:
             if op.target is not None and (op.target.type == "toggle" or texts_changed or (
                     self.state.settings_changes != settings_before and not screen_changed)):
                 self.run.switches.add(op.label)
+            if op.target is not None and texts_changed:
+                menu = op.target.menu
+                self.run.switch_views[op.target.label] = {
+                    k: v for k, v in self.state.read_text.items() if k.split("/", 1)[0] == menu and k != op.target.label}
             if op.target is not None and self.state.settings_changes != settings_before and not screen_changed:
                 now = self.state.settings or {}
                 effect = {k: v for k, v in now.items() if k != "locales" and values_before.get(k) != v}
