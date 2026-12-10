@@ -1499,9 +1499,15 @@ class FuzzSession:
         menus = {label.split("/", 1)[0] for label in buttons}
         route: set[str] = set()
         if not any(m in self.state.menus for m in menus):
-            # 言語を切り替える画面が出ていない: その画面を開くボタン（開くまでの画面のボタンも）を押しにいく
+            # 言語を切り替える画面が出ていない: その画面を開くボタン（開くまでの画面のボタンも）を押しにいく。
+            # 開く画面がもう出ている操作は押さない（右クリックで開いたメニューが出ているのに右クリックを優先し、メニューを
+            # 閉じては開くのをくり返した。メニューの上に開いたセーブの画面では右クリックが効かず、2 分押し続けて S-06 にした）
             for m in menus:
-                route |= set(exp.locale_routes.get(m, ()))
+                steps = list(exp.locale_routes.get(m, ()))
+                for i, step in enumerate(steps):
+                    opens = steps[i + 1].split("/", 1)[0] if i + 1 < len(steps) else m
+                    if opens not in self.state.menus:
+                        route.add(step)
         out = []
         for op in cands:
             t = op.target
