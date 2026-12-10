@@ -320,6 +320,12 @@ def test_locale_route_with_right_click():
     run.experience.locale_routes = {"SettingsUI": ["right_click", "PauseUI/SettingsButton"]}
     w = {op.label: op.weight for op in s._apply_locale([Op("right_click", weight=1.0), Op("advance", weight=20.0)])}
     assert w == {"right_click": 20.0, "advance": 20.0}
+    # 右クリックで開くメニューがもう出ていれば、右クリックは優先せず、メニューのボタンを優先する（右クリックでメニューを
+    # 閉じては開くのをくり返し、メニューの上に開いた画面では効かない右クリックを押し続けた）
+    st, _, s = _locale_session("en-US", _PAUSE, run=run)
+    cands = [Op("right_click", weight=1.0)] + [Op("click", t, weight=1.0) for t in st.targets()]
+    w = {op.label: op.weight for op in s._apply_locale(cands)}
+    assert w == {"right_click": 1.0, "click PauseUI/SettingsButton": 20.0, "click PauseUI/CloseButton": 1.0}
 
 
 def _labels(cands):
