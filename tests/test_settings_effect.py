@@ -18,9 +18,9 @@ def feed(e, events):
 TEXT = "<b>ゆっくり</b>と本文が出てくる行です"  # タグを除いて 15 文字
 
 
-def lines(speed, ms_per_char, n, t0, op_every=0):
+def lines(speed, ms_per_char, n, t0, op_every=0, locale="ja-JP"):
     """reveal_speed を speed にしてから、1文字あたり ms_per_char で表示し終わる行を n 行。"""
-    out = [ev("settings", t0, reveal_speed=speed, locale="ja-JP")]
+    out = [ev("settings", t0, reveal_speed=speed, locale=locale)]
     t = t0 + 1
     for i in range(n):
         out.append(ev("line", t, line_id=f"s:{i}", text=TEXT))
@@ -49,6 +49,17 @@ def test_v08_ignores_lines_with_harness_ops_and_instant_slow_side(repo_rules):
     # 遅い値でも、もともと速い（スキップ中など）: 判定しない
     e = Engine({"V-08": repo_rules["V-08"]})
     assert feed(e, lines(0, 0.5, 12, 0) + lines(1, 0.5, 12, 100)) == []
+
+
+def test_v08_compares_lines_of_the_same_locale(repo_rules):
+    # 1文字あたりの時間は言語で違う。遅い値の英語の行と、速い値の日本語の行は比べない（英語の行は1文字あたりが
+    # 短く、効いている設定を効いていないと出した）
+    e = Engine({"V-08": repo_rules["V-08"]})
+    assert feed(e, lines(0.5, 9.5, 12, 0) + lines(0, 11, 12, 100, locale="en-US")) == []
+    # 同じ言語の行がたまったら、その言語の中で比べる
+    issues = feed(e, lines(0, 10, 12, 200))
+    assert [(i.evidence["locale"], i.evidence["slow"], i.evidence["fast"]) for i in issues] == [("ja-JP", 0, 0.5)]
+    assert "言語 ja-JP。" in issues[0].detail
 
 
 def _lang(locale, texts, t0):
