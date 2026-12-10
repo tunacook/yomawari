@@ -755,10 +755,17 @@ def test_text_change_in_same_screen_counts_as_response():
     assert st.read_text["AlbumUI/Slot"] == "11/10 09:00"
     # 表示中のページのボタンは押し直しても何も起きないので、応答確認に使わない
     assert f"click {target.label}" in run.switches
-    # 同じページをもう一度押しても、文字は変わらないので反応なし
+    # 同じページをもう一度押しても、文字は変わらないので反応なし。押すと出るページがもう出ているので、反応しなくて
+    # 正しい押下とする（出ているページのボタンを 3 回押して、S-05 にした）
     asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
     res = [e.data for e in events if e.kind == "op_result"][-1]
     assert not res["responded"] and not res["texts_changed"]
+    assert res["expected_silent"] == "already_shown"
+    assert any("押すと出るページ" in n for n in run.notes)
+    # ほかのページが出ていれば、反応しなくて正しい押下とはしない
+    st.set_read_text({"AlbumUI/Slot": "12/01 08:00", "AlbumUI/Slot#1": "12/02 09:00"})
+    assert s._expected_silent(target) is None
+    st.set_read_text({"AlbumUI/Slot": "11/10 09:00", "AlbumUI/Slot#1": "11/11 12:00"})
     # 1 つだけ変わった（読み取りの揺れ）ものは、反応としない
     s.pointer.driver.click = lambda *a, **k: setattr(windows, "texts", boxes(["11/10 09:00", "11/11 12:08", "空き"]))
     asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
