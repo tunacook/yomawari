@@ -1508,7 +1508,9 @@ class RevealSpeedDetector(Detector):
     あいだにハーネスが操作した行（クリックで表示を飛ばした行）と、短い行は数えない。値が大きいほど速い（Naninovel の
     reveal speed）ので、2つの値の両方に min_samples 行たまったら、大きいほうの中央値が小さいほうより margin 以上
     速くなっているかを見る。小さいほうがもともと速い（min_ms 未満。スキップ中の行が多いなど）ときは判定しない。
-    値の組ごとに1件。"""
+    言語（settings の locale）ごとに分けて集め、同じ言語の行どうしで比べる。1文字あたりの時間は言語で違う（英語の行は
+    日本語の行より1文字あたりが短く、遅い値の英語の行と速い値の日本語の行を比べて、効いていないと誤って出した）。
+    言語と値の組ごとに1件。"""
 
     def __init__(self, rule: Rule) -> None:
         super().__init__(rule)
@@ -1517,10 +1519,12 @@ class RevealSpeedDetector(Detector):
         self.margin = float(rule.param("margin"))
         self.min_ms = float(rule.param("min_ms"))
         self.speed: float | None = None
+        self.locale: str | None = None
         self.ops = 0
-        self.pending: tuple[str, float, int, float, int] | None = None  # (line_id, t, 文字数, 速さ, 操作の数)
-        self.samples: dict[float, list[float]] = {}
-        self.judged: set[tuple[float, float]] = set()
+        # (line_id, t, 文字数, 速さ, 言語, 操作の数)
+        self.pending: tuple[str, float, int, float, str | None, int] | None = None
+        self.samples: dict[tuple[str | None, float], list[float]] = {}  # (言語, 速さ) → 1文字あたりの時間（ms）
+        self.judged: set[tuple[str | None, float, float]] = set()
 
     def on_event(self, ev: Event) -> list[Issue]:
         d = ev.data
@@ -1533,39 +1537,44 @@ class RevealSpeedDetector(Detector):
         elif ev.kind == "settings":
             v = d.get("reveal_speed")
             self.speed = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+            loc = d.get("locale")
+            self.locale = loc if isinstance(loc, str) else None
         elif ev.kind == "line":
             n = len(_plain(d.get("text")))
             self.pending = None
             if self.speed is not None and n >= self.min_chars:
-                self.pending = (str(d.get("line_id")), ev.t, n, self.speed, self.ops)
+                self.pending = (str(d.get("line_id")), ev.t, n, self.speed, self.locale, self.ops)
         elif ev.kind == "line_done" and self.pending is not None:
-            line_id, t, n, speed, ops = self.pending
+            line_id, t, n, speed, locale, ops = self.pending
             self.pending = None
-            if str(d.get("line_id")) == line_id and ops == self.ops and speed == self.speed:
-                self.samples.setdefault(speed, []).append((ev.t - t) / n * 1000)
-                return self._judge(speed, ev)
+            if (str(d.get("line_id")) == line_id and ops == self.ops and speed == self.speed
+                    and locale == self.locale):
+                self.samples.setdefault((locale, speed), []).append((ev.t - t) / n * 1000)
+                return self._judge(locale, speed, ev)
         return []
 
-    def _judge(self, speed: float, ev: Event) -> list[Issue]:
-        if len(self.samples[speed]) != self.min_samples:
-            return []  # たまったときに1回だけ、ほかの値と比べる
+    def _judge(self, locale: str | None, speed: float, ev: Event) -> list[Issue]:
+        if len(self.samples[(locale, speed)]) != self.min_samples:
+            return []  # たまったときに1回だけ、同じ言語のほかの値と比べる
         out = []
-        for other, values in self.samples.items():
-            if other == speed or len(values) < self.min_samples:
+        for (loc, other), values in self.samples.items():
+            if loc != locale or other == speed or len(values) < self.min_samples:
                 continue
             slow, fast = (other, speed) if other < speed else (speed, other)
-            if (slow, fast) in self.judged:
+            if (locale, slow, fast) in self.judged:
                 continue
-            self.judged.add((slow, fast))
-            ms_slow = _median(self.samples[slow][: self.min_samples])
-            ms_fast = _median(self.samples[fast][: self.min_samples])
+            self.judged.add((locale, slow, fast))
+            ms_slow = _median(self.samples[(locale, slow)][: self.min_samples])
+            ms_fast = _median(self.samples[(locale, fast)][: self.min_samples])
             if ms_slow < self.min_ms or ms_fast <= ms_slow * (1 - self.margin):
                 continue
+            where = f"言語 {locale}。" if locale else ""
             out.append(self.issue(
                 f"文字の速さ（reveal_speed）を {slow:g} から {fast:g} に上げても、本文の表示が速くなっていません"
-                f"（1文字あたりの中央値: {slow:g} で {ms_slow:.1f} ms、{fast:g} で {ms_fast:.1f} ms。各 {self.min_samples} 行）",
-                key=f"{slow:g}<{fast:g}", launch=ev.launch, t=ev.t, wall=ev.wall,
-                slow=slow, fast=fast, ms_slow=round(ms_slow, 2), ms_fast=round(ms_fast, 2),
+                f"（{where}1文字あたりの中央値: {slow:g} で {ms_slow:.1f} ms、{fast:g} で {ms_fast:.1f} ms。"
+                f"各 {self.min_samples} 行）",
+                key=f"{locale or ''}|{slow:g}<{fast:g}", launch=ev.launch, t=ev.t, wall=ev.wall,
+                slow=slow, fast=fast, ms_slow=round(ms_slow, 2), ms_fast=round(ms_fast, 2), locale=locale,
             ))
         return out
 
