@@ -281,6 +281,13 @@ def test_route_starts_with_right_click_and_tour_presses_it(tmp_path):
     w = {op.label: op.weight for op in s2._apply_tour([Op("right_click", weight=1.0), Op("advance", weight=20.0)])}
     assert w == {"right_click": 20.0, "advance": 20.0}
 
+    # 右クリックで開くメニューがもう出ていれば、右クリックは優先せず、メニューのボタンを優先する（右クリックでメニューを
+    # 閉じては開くのをくり返し、設定を変えられなかった）
+    st3, _, s3 = _locale_session("ja-JP", _PAUSE, run=run)
+    cands = [Op("right_click", weight=1.0)] + [Op("click", t, weight=1.0) for t in st3.targets()]
+    w = {op.label: op.weight for op in s3._apply_tour(cands)}
+    assert w == {"right_click": 1.0, "click PauseUI/SettingsButton": 20.0, "click PauseUI/CloseButton": 1.0}
+
     # 右クリックが効かない画面（セーブの画面など）が開いている: 押して反応がなかったら、その画面では優先しない
     other = {"name": "SaveUI", "modal": True, "buttons": [{"name": "BackButton", "rect": [0.1, 0.8, 0.3, 0.9]}]}
     st2.feed(Event("game", "menu", other, 0))

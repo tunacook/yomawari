@@ -198,7 +198,15 @@ class SettingsTour:
         if targets & menus:
             boost = {label for label in prefer if _menu(label) in menus}
         else:
-            boost = {b for m in targets for route in routes.get(m, []) for b in route}
+            # 開く画面がもう出ている一歩は押さない（右クリックで開いたメニューが出ているのに右クリックも優先し、メニューを
+            # 閉じては開くのを 300 秒くり返して、設定を変えられなかった）
+            boost = set()
+            for m in targets:
+                for route in routes.get(m, []):
+                    for i, step in enumerate(route):
+                        opens = _menu(route[i + 1]) if i + 1 < len(route) else m
+                        if opens not in menus:
+                            boost.add(step)
         out = []
         for op in cands:
             t = op.target
