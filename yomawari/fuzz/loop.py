@@ -3228,7 +3228,10 @@ class FuzzSession:
             if op.target is not None and (op.target.type == "toggle" or texts_changed or (
                     self.state.settings_changes != settings_before and not screen_changed)):
                 self.run.switches.add(op.label)
-            if op.target is not None and texts_changed:
+            # 一覧の項目は選ぶもので、ページ・タブのボタンではない。動いている一覧の項目を押すと、ほかの項目の文字が
+            # 読み直しで変わることがある。覚えると「ページがもう出ている」として反応しなかった回数を数えず、押せない
+            # 項目を約 9 分半で 307 回押し続けた
+            if op.target is not None and texts_changed and op.target.label not in self.run.ledger.items:
                 menu = op.target.menu
                 self.run.switch_views[op.target.label] = {
                     k: v for k, v in self.state.read_text.items() if k.split("/", 1)[0] == menu and k != op.target.label}
