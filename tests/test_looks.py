@@ -772,6 +772,46 @@ def test_text_change_in_same_screen_counts_as_response():
     assert not [e.data for e in events if e.kind == "op_result"][-1]["responded"]
 
 
+def test_list_item_is_not_taken_as_page_button():
+    # 動いている一覧の項目を押したとき、ほかの項目の文字が読み直しで変わったので、押すとページが出るボタンとして覚えた。
+    # 以後は「ページがもう出ている」として反応しなかった回数を数えず、押せない項目を約 9 分半で 307 回押し続けた。
+    # 一覧の項目は選ぶものなので、ページ・タブのボタンとして覚えない
+    from yomawari.fuzz.ops import Op
+
+    slots = [_slot(i) for i in range(3)]
+    shot = _shot([(x.rect, 120) for x in slots])
+    st = GameState()
+    st.feed(Event("game", "resolution", {"w": 2000, "h": 1000}, 0))
+    st.feed(Event("game", "menu", {"name": "AlbumUI", "modal": True, "buttons": [
+        {"name": "Slot", "rect": list(x.rect)} for x in slots]}, 0))
+    windows = FakeWindows(WindowInfo(1, ScreenRect(0, 0, 1000, 500), True), front=1, shot=shot)
+    run = FuzzRun(mode="random", decider=RandomDecider(random.Random(1), 0.2), guard=Guard({}),
+                  rng=random.Random(1), cfg=CFG, response_timeout=0.1)
+    events = []
+    s = FuzzSession(run, st, Pointer(windows, _Mouse(), 1, st, activate_wait=0), events.append, 0, lambda _: None)
+
+    def boxes(words):
+        return [(w, 0.9, (x.rect[0] + 0.01, x.rect[1] + 0.01, x.rect[2] - 0.01, x.rect[1] + 0.05))
+                for w, x in zip(words, slots)]
+
+    windows.texts = boxes(["No.001", "No.002", "No.003"])
+    asyncio.run(s._look())
+    s._sync_lists()
+    target = next(t for t in st.targets() if t.label == "AlbumUI/Slot#2")
+    assert target.label in run.ledger.items
+    # 押したとき、ほかの項目の文字が変わって読めた
+    s.pointer.driver.click = lambda *a, **k: setattr(windows, "texts", boxes(["No.004 ？？？", "No.005 ？？？", "No.003"]))
+    asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
+    assert [e.data for e in events if e.kind == "op_result"][-1]["texts_changed"]
+    assert target.label not in run.switch_views
+    # 押し直して反応がなければ、反応しなかった回数を数える
+    s.pointer.driver.click = lambda *a, **k: None
+    asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
+    res = [e.data for e in events if e.kind == "op_result"][-1]
+    assert not res["responded"] and res["expected_silent"] is None
+    assert run.miss_streak[target.label] == 1
+
+
 def test_page_change_rereads_whole_row_from_the_same_shot():
     # ページを替えたとき、見た目の変わったスロット 1 つだけを読み、ほかのスロットの前のページの文字を捨てたままにした。
     # 次のページ送りではスロット 1 つの文字しか比べられず、ページが替わったのに「反応しない」（S-05）とした。
