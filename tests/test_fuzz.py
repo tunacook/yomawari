@@ -785,6 +785,23 @@ def test_s02_detects_input_left_muted():
     assert engine.tick(20.0 + 2 * idle, 0) == []
 
 
+
+def test_s02_muted_idle_does_not_count_while_input_cannot_be_sent():
+    """ハーネスが入力を送れなかった（ゲームのウィンドウが画面に出ていない）あいだは、入力が止められたままでも数えない。
+    最後に送れなかったときから数え直す。"""
+    rules = scaled_rules(1.0)
+    idle = float(rules["S-02"].param("muted_idle_sec"))
+    engine = Engine(rules)
+    engine.feed(Event("game", "input", {"muted": ["Continue"], "advance_muted": True}, 0, t=1.0))
+    # 本文送りで確かめようとしたが、ウィンドウが画面に出ていなかった
+    engine.feed(Event("harness", "op_error", {"kind": "advance", "label": "advance",
+                                                "error": "ゲームのウィンドウが画面に出ていません（最小化など）"}, 0, t=10.0))
+    engine.feed(Event("game", "heartbeat", {}, 0, t=1.0 + idle))
+    assert engine.tick(1.0 + idle, 0) == []  # 最後に送れなかったときから、まだ muted_idle_sec たっていない
+    engine.feed(Event("game", "heartbeat", {}, 0, t=10.0 + idle))
+    assert [i.rule_id for i in engine.tick(10.0 + idle, 0)] == ["S-02"]
+
+
 def test_s02_modal_muted_counts_until_advance_is_checked():
     """モーダルの上で入力が止められていても、本文送りで進まないと確かめるまでは数える。確かめたら閉じるまで数えず、
     閉じたらそこから数え直す。"""
