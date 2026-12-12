@@ -2345,6 +2345,49 @@ def test_screen_reopened_by_loading_the_save_keeps_the_harness_as_opener():
     assert started() == "質問に答える"
 
 
+def test_loading_the_save_restores_recent_lines_for_reading_answers():
+    # バッドエンドの質問の行から一覧を開いて長い思い出を読み、ゲームがセーブをロードしてバッドエンドに戻した。直近の本文が
+    # 思い出の本文で埋まり、質問の行が見えなくなったので、読みに行くものは残っていないとした。開き直した一覧で
+    # 「思い出を読む」を始めず、読む必要のある思い出が残っているのに、読んだことのある思い出を読み直して 21 分進めなかった。
+    # セーブをロードしたら、直近の本文もセーブしたときに戻す
+    s, st, run, _ = _session()
+    run.flow = FlowTracker(parse_flows(tomllib.loads(PROFILE + READING)["flow"]))
+    run.intent = "progress"
+
+    def game(kind, **d):
+        ev = Event("game", kind, d, 0)
+        st.feed(ev)
+        s.on_event(ev)
+
+    def started():
+        s._apply_flow(normal_candidates(st, Guard({}), s.cfg["weights"], False), 0.0)
+        return run.flow.active.name if run.flow.active is not None else None
+
+    _line(s, st, "ending/bad:1.0", "……")
+    _line(s, st, "ending/bad:5.0", "あの子は何を考えていたんだろう。")
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    run.opened_by["AlbumUI"] = "MenuUI/ToAlbum"
+    assert started() == "思い出を読む"
+    game("save", slot="EpisodeReturn", phase="start")
+    game("save", slot="EpisodeReturn", phase="end")
+    game("menu_close", name="AlbumUI")
+    game("scene", name="episodes/m2")
+    s._sync_lists()
+    run.flow.active = None
+    # 思い出を最後まで読んだ（直近の本文の行数より長い）。読んだ思い出は、読みに行くものではなかった
+    for i in range(int(s.cfg["ai_context_lines"]) + 5):
+        _line(s, st, f"episodes/m2:{i}.0", f"思い出の本文 {i}")
+    # ゲームがセーブをロードしてバッドエンドに戻し、一覧を開き直した
+    game("load", slot="EpisodeReturn", phase="start")
+    game("load", slot="EpisodeReturn", phase="end")
+    game("scene", name="ending/bad")
+    assert list(run.line_ids)[-2:] == ["ending/bad:1.0", "ending/bad:5.0"]
+    assert s._reading_due() is not None
+    game("menu", name="AlbumUI", modal=True, buttons=LIST)
+    assert run.restored_idle == set()
+    assert started() == "思い出を読む"
+
+
 def test_harness_opening_a_reading_start_screen_remembers_the_route(tmp_path):
     # ハーネスが開いた画面で始まる流れの始まりの画面を開いたら、その開き方を経験に覚える（読みに行くときに押しにいく）
     import asyncio
