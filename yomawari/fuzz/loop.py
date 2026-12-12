@@ -2260,7 +2260,14 @@ class FuzzSession:
         elif ev.kind == "menu_close":
             run.menu_opener.pop(str(d.get("name")), None)
         elif ev.kind == "line" and d.get("line_id") is not None:
-            run.rollback.line(str(d["line_id"]))
+            # 本文送り・スキップでない操作（バックログの巻き戻しなど）のあとに、前の行に戻った: ハーネスが巻き戻した。
+            # 答えたあとなら、その答えの当たり外れは数えない。巻き戻した先が質問の行そのものだと、flow の line_seen
+            # （質問より前の行に戻ったら巻き戻し）では分からない（正解を答えて先へ進んだあと、バックログで質問の行に
+            # 巻き戻し、正解を外れとして試せる組み合わせをすべて試し、25 分進めなかった）
+            by_harness = (run.rollback.pending is not None and run.last_step is not None
+                          and run.last_step[0][0] not in ("advance", "skip"))
+            if run.rollback.line(str(d["line_id"])) and by_harness and run.flow.lines_after > 0:
+                run.flow.rewound("ハーネスの操作のあとに前の本文に戻った（巻き戻し）")
         elif ev.kind in ("scene", "load"):
             run.rollback.jumped()
 

@@ -1465,6 +1465,30 @@ def test_answer_is_not_judged_after_harness_rewinds_before_the_question():
     assert (("選択肢で答える", "main/s1:11"), ("はい",)) in run.flow.wrong
 
 
+
+def test_answer_is_not_judged_after_harness_rolls_back_onto_the_question_line():
+    # 答えて先へ進んだあと、ハーネスの操作（バックログの巻き戻し）で質問の行そのものに戻ったなら、外れとしない。
+    # 本文送りのあとに質問の行に戻ったなら、ゲームが戻したので外れとする
+    def run_case(op):
+        s, st, run = _answer_session({"wrong_answer_prob": 0.0})
+        _line(s, st, "main/s1:9", "まえ")
+        _ask_yes_no(s, st)
+        _weights(s, st)
+        _choose(s, run, "いいえ", "b")
+        _feed(st, "choices_done")
+        _line(s, st, "main/s1:30", "つづき")
+        _line(s, st, "main/s1:31", "つづき")
+        s._operated(op)
+        _ask_yes_no(s, st)  # 質問の行（main/s1:10）に戻った
+        _weights(s, st)
+        return run
+
+    run = run_case(Op("wheel_up", arg=1))
+    assert not run.flow.wrong
+    assert any("巻き戻し" in n and "当たり外れは数えない" in n for n in run.flow.summary())
+    run = run_case(Op("advance"))
+    assert (("選択肢で答える", "main/s1:10"), ("いいえ",)) in run.flow.wrong
+
 def test_game_sending_back_before_the_question_is_still_a_wrong_answer():
     # 答えて本文を読んだあとに scene が変わって質問の前に戻った（バッドエンドからゲームのボタンで戻す）なら、
     # ゲームが外れと判定したので、今までどおり外れと覚える
