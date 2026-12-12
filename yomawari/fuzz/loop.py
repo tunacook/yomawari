@@ -266,6 +266,9 @@ class FuzzRun:
     # （ロードが始まってから次の本文までのあいだ）
     saved_opened: dict[str, dict[str, str]] = field(default_factory=dict)
     restoring_opened: dict[str, str] = field(default_factory=dict)
+    # セーブの slot → セーブしたときの直近の本文（line_ids, lines）。そのセーブをロードして本文が戻ったら、直近の本文も
+    # 戻す。寄り道の話（思い出など）で読んだ本文が残ると、戻った先の質問の行が直近の本文から押し出される
+    saved_lines: dict[str, tuple[list[str], list[str]]] = field(default_factory=dict)
     # ロードで開き直し、ハーネスが開いた画面として引き継いだが、読みに行くもの（_reading_due）が残っていなかった画面。
     # ハーネスが開いた画面で始まる流れ（思い出を読む）は始めない（閉じるまで）
     restored_idle: set[str] = field(default_factory=set)
@@ -905,6 +908,10 @@ class FuzzSession:
         run, d = self.run, ev.data
         if ev.kind == "save" and d.get("phase") == "start" and d.get("slot"):
             run.saved_opened[str(d["slot"])] = dict(run.opened_by)
+            run.saved_lines.pop(str(d["slot"]), None)  # 新しいほうを後ろに置く（古いものから消す）
+            run.saved_lines[str(d["slot"])] = (list(run.line_ids), list(run.lines))
+            while len(run.saved_lines) > int(self.cfg["saved_lines_slots"]):
+                del run.saved_lines[next(iter(run.saved_lines))]
         elif ev.kind == "load" and d.get("phase") == "start":
             run.restoring_opened = dict(run.saved_opened.get(str(d.get("slot")), {}))
         elif ev.kind == "line":
@@ -931,9 +938,20 @@ class FuzzSession:
             if ev.launch == self.launch:
                 self._spot(ev)
             if ev.kind == "load" and ev.launch == self.launch and self.state.line_restored:
-                # ロードでセーブしたときの本文に戻った。質問の画面に戻ったなら、その質問の行を直近の本文に入れて、
-                # プロファイルの正解と照らし合わせられるようにする（本文の行として数えはしない）
-                self._remember_line(self.state.line or {})
+                # ロードでセーブしたときの本文に戻った。直近の本文もセーブしたときに戻す。長い思い出を読んでバッドエンドに
+                # 戻ったとき、直近の本文が思い出の本文で埋まって質問の行が見えず、読みに行くものは残っていないとした。
+                # 読む必要のある思い出が残っているのに、読んだことのある思い出を読み直して 21 分進めなかった
+                saved = self.run.saved_lines.get(str(ev.data.get("slot")))
+                if saved is not None:
+                    self.run.line_ids.clear()
+                    self.run.line_ids.extend(saved[0])
+                    self.run.lines.clear()
+                    self.run.lines.extend(saved[1])
+                # 質問の画面に戻ったなら、その質問の行を直近の本文に入れて、プロファイルの正解と照らし合わせられるように
+                # する（本文の行として数えはしない）。セーブしたときの最後の行と同じなら、重ねて入れない
+                line = self.state.line or {}
+                if not (self.run.line_ids and str(line.get("line_id")) == self.run.line_ids[-1]):
+                    self._remember_line(line)
             if ev.kind == "line" and ev.launch == self.launch:
                 self._remember_line(ev.data)
                 line_id = ev.data.get("line_id")
