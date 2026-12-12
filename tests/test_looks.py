@@ -772,10 +772,11 @@ def test_text_change_in_same_screen_counts_as_response():
     assert not [e.data for e in events if e.kind == "op_result"][-1]["responded"]
 
 
-def test_list_item_is_not_taken_as_page_button():
-    # 動いている一覧の項目を押したとき、ほかの項目の文字が読み直しで変わったので、押すとページが出るボタンとして覚えた。
-    # 以後は「ページがもう出ている」として反応しなかった回数を数えず、押せない項目を約 9 分半で 307 回押し続けた。
-    # 一覧の項目は選ぶものなので、ページ・タブのボタンとして覚えない
+def test_list_item_press_does_not_compare_sibling_texts():
+    # 一覧の項目を押したとき、ほかの項目の文字が読み直しで変わったので、反応したとした。枠の端で一部が隠れていたときに
+    # 読んだ文字（「No. ？？」）が残っていて、押したあとに全部読めた（「No.009」）だけだった。そのあと反応しなかったのを
+    # S-05 にした。前のランでは、押すとページが出るボタンとして覚え、押せない項目を約 9 分半で 307 回押し続けた。
+    # 一覧の項目を押したときは、同じ一覧のほかの項目の文字を比べない
     from yomawari.fuzz.ops import Op
 
     slots = [_slot(i) for i in range(3)]
@@ -799,17 +800,19 @@ def test_list_item_is_not_taken_as_page_button():
     s._sync_lists()
     target = next(t for t in st.targets() if t.label == "AlbumUI/Slot#2")
     assert target.label in run.ledger.items
-    # 押したとき、ほかの項目の文字が変わって読めた
+    # 押したとき、ほかの項目の文字が変わって読めた。反応とせず、ページのボタンとしても覚えない
     s.pointer.driver.click = lambda *a, **k: setattr(windows, "texts", boxes(["No.004 ？？？", "No.005 ？？？", "No.003"]))
     asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
-    assert [e.data for e in events if e.kind == "op_result"][-1]["texts_changed"]
-    assert target.label not in run.switch_views
-    # 押し直して反応がなければ、反応しなかった回数を数える
+    res = [e.data for e in events if e.kind == "op_result"][-1]
+    assert not res["responded"] and not res["texts_changed"]
+    assert target.label not in run.switch_views and target.label not in run.answered
+    assert run.miss_streak[target.label] == 1
+    # 押し直して反応がなければ、反応しなかった回数を続けて数える
     s.pointer.driver.click = lambda *a, **k: None
     asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
     res = [e.data for e in events if e.kind == "op_result"][-1]
     assert not res["responded"] and res["expected_silent"] is None
-    assert run.miss_streak[target.label] == 1
+    assert run.miss_streak[target.label] == 2
 
 
 def test_page_change_rereads_whole_row_from_the_same_shot():

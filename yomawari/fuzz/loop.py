@@ -2968,9 +2968,14 @@ class FuzzSession:
         if now is not None and any(abs(a - b) > float(self.cfg["response_moved_tolerance"])
                                    for a, b in zip(now.rect, pressed.rect)):
             return False
+        # 一覧の項目を押したときは、同じ一覧のほかの項目の文字を比べない。一覧の項目を押しても、ほかの項目の文字は
+        # 変わらない。変わって見えるのは、スクロールしたか、枠の端で一部が隠れていたときに読んだ文字が残っていたとき
+        # （隠れかけの項目を「No. ？？」と読んでおき、押したあとに「No.009」と読めたので反応したとし、そのあと反応
+        # しなかったのを S-05 にした）
+        siblings = next((set(r.labels) for r in self._rows.values() if pressed.label in r.labels), set())
         others = [t for t in self.state.targets()
                   if t.kind == "button" and t.menu == pressed.menu and t.label != pressed.label and t.visible
-                  and t.label in self.state.read_text]
+                  and t.label in self.state.read_text and t.label not in siblings]
         read = getattr(self.pointer.platform, "read_text", None)
         if not others or read is None:
             return False
