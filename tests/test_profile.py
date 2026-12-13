@@ -180,3 +180,25 @@ def test_finish_at():
     assert build_spec({"finish": {"at": ["story/ending", " story/true_end:* "]}}, {}).finish_at == [
         "story/ending", "story/true_end:*"]
     assert build_spec({}, {}).finish_at == []
+
+
+def test_finish_at_matches_command_lines_too():
+    # 本文を出さずにコマンドだけで終わるエンディング（「つづく」の絵を出してタイトルに戻る）も、コマンドの行で書ける。
+    # 当たらないコマンドでは、エンディングを出たとしない（scene で書いたエンディングを、本文の行のたびに数え直さない）
+    from yomawari.events import Event
+    from yomawari.watchdog import FinishWatch
+
+    def feed(w, kind, **data):
+        return w.on_event(Event("game", kind, data, 0))
+
+    w = FinishWatch(["story/s1:20.0"])
+    assert feed(w, "line", line_id="story/s1:10.0", label="story/s1") is None
+    assert feed(w, "command", line_id="story/s1:20.0", name="back") == {"line_id": "story/s1:20.0", "count": 1}
+    assert feed(w, "command", line_id="story/s1:21.0", name="wait") is None
+    assert feed(w, "line", line_id="story/start:1.0", label="story/start") is None
+    assert feed(w, "command", line_id="story/s1:20.0", name="back") == {"line_id": "story/s1:20.0", "count": 2}
+
+    w = FinishWatch(["story/ending"])
+    assert feed(w, "line", line_id="story/ending:1.0", label="story/ending")["count"] == 1
+    assert feed(w, "command", line_id="story/ending:2.0", name="wait") is None
+    assert feed(w, "line", line_id="story/ending:3.0", label="story/ending") is None
