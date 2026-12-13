@@ -936,6 +936,8 @@ class AdvanceStallDetector(Detector):
     まま 15 分進まなかったのに、確かめたあとだったので検出しなかった）。どのモーダルの上で確かめたかでも、いちばん上の
     モーダルでも決めない（セーブ・ロードの画面を操作しているとき、確かめた瞬間にボタンのないパネルが
     いちばん上に出ていた。幕の上で確かめた直後に一覧の画面が開き、そこを操作していた）
+    ハーネスが入力を送れなかった（ゲームのウィンドウが画面に出ていない・前面にできない。V-03 で見る）あいだも数えず、
+    最後に送れなかったときから数え直す（ほかのアプリが前に出て、本文送りで確かめられないまま 120 秒たって検出し、再起動した）
     """
 
     PROGRESS = {"line", "choices", "scene"}
@@ -964,6 +966,7 @@ class AdvanceStallDetector(Detector):
         self.buttoned: set[str] = set()
         self.seen: set[str] = set()  # 開いた知らせを受けたモーダル（知らせのない画面は、ボタンがあるかが分からない）
         self.exempt_at: float | None = None  # 確かめたあと、最後に数えなかった時刻
+        self.unreachable_at: float | None = None  # ハーネスが最後に入力を送れなかった時刻
 
     def _settle_closed(self, now: float) -> None:
         """モーダルがなくなってから modal_gap_sec のあいだ、モーダルな画面が開かなかった: すべて閉じた。閉じたときから数え直す。"""
@@ -986,7 +989,11 @@ class AdvanceStallDetector(Detector):
             self.progress_at, self.checked, self.closed = None, None, None
             self.buttoned.clear()
             self.seen.clear()
-            self.exempt_at = None
+            self.exempt_at, self.unreachable_at = None, None
+            return []
+        if ev.kind in ("input_blocked", "op_error"):
+            if ev.kind == "input_blocked" or any(w in str(d.get("error") or "") for w in WindowLostDetector.BLOCKED):
+                self.unreachable_at = ev.t
             return []
         if ev.source == "game":
             if ev.kind == "heartbeat":
@@ -1058,6 +1065,8 @@ class AdvanceStallDetector(Detector):
             return []
         # 確かめたあとボタンのあるモーダルがなくなり、ボタンのないモーダルだけが残った: なくなったときから数える
         since = self.script_at if self.checked is None or self.exempt_at is None else max(self.script_at, self.exempt_at)
+        if self.unreachable_at is not None:
+            since = max(since, self.unreachable_at)  # 入力を送れなかったあいだは数えない
         if now - since < self.idle:
             return []
         if self.heartbeat_at is None or now - self.heartbeat_at > self.alive:
