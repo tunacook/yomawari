@@ -1489,6 +1489,35 @@ def test_answer_is_not_judged_after_harness_rolls_back_onto_the_question_line():
     run = run_case(Op("advance"))
     assert (("選択肢で答える", "main/s1:10"), ("いいえ",)) in run.flow.wrong
 
+def test_answer_is_not_judged_after_harness_rolls_back_into_another_scene():
+    # 答えたあと、巻き戻しになったことのある操作で別の scene（その前に見たバッドエンド）に戻り、ゲームのボタンで
+    # 質問に戻ったなら、外れとしない。同じ操作でも、巻き戻しになったことがなければ今までどおり外れとする
+    def run_case(learned):
+        s, st, run = _answer_session({"wrong_answer_prob": 0.0})
+        if learned:
+            run.rollback.learned[(("wheel_up", "1"),)] += 1
+        _line(s, st, "main/s1:9", "まえ")
+        _ask_yes_no(s, st)
+        _weights(s, st)
+        _choose(s, run, "いいえ", "b")
+        _feed(st, "choices_done")
+        _line(s, st, "main/s1:30", "つづき")
+        s._operated(Op("wheel_up", arg=1))
+        _scene(s, st, "ending/bad")
+        _line(s, st, "ending/bad:1", "おしまい")
+        _scene(s, st, "main/s1")
+        _line(s, st, "main/s1:9", "まえ")
+        _ask_yes_no(s, st)
+        _weights(s, st)
+        return run
+
+    run = run_case(True)
+    assert not run.flow.wrong
+    assert any("別の scene" in n and "当たり外れは数えない" in n for n in run.flow.summary())
+    run = run_case(False)
+    assert (("選択肢で答える", "main/s1:10"), ("いいえ",)) in run.flow.wrong
+
+
 def test_game_sending_back_before_the_question_is_still_a_wrong_answer():
     # 答えて本文を読んだあとに scene が変わって質問の前に戻った（バッドエンドからゲームのボタンで戻す）なら、
     # ゲームが外れと判定したので、今までどおり外れと覚える
