@@ -89,6 +89,10 @@ class RollbackWatch:
         if self.current is not None:
             self.pending = (seq, self.current)
 
+    def pending_is_rollback(self) -> bool:
+        """直前のハーネスの操作の並びが、これまでに巻き戻しになったものと同じ。"""
+        return self.pending is not None and self.pending[0] in self.learned
+
     def jumped(self) -> None:
         """ロード・scene の切り替え。前の行が出ても、操作による巻き戻しとはみなさない。"""
         self.pending = None

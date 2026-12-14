@@ -2269,6 +2269,11 @@ class FuzzSession:
             if run.rollback.line(str(d["line_id"])) and by_harness and run.flow.lines_after > 0:
                 run.flow.rewound("ハーネスの操作のあとに前の本文に戻った（巻き戻し）")
         elif ev.kind in ("scene", "load"):
+            # 巻き戻しになったことのある操作のすぐあとに scene が変わった: バックログで前の scene に巻き戻した。
+            # 戻った先は初めて見た順番では前の行と限らないので、上の行の順番では分からない（答えたあと、バックログで
+            # その前に見たバッドエンドの scene に巻き戻し、ゲームのボタンで質問に戻ったのを外れとした）
+            if ev.kind == "scene" and run.rollback.pending_is_rollback() and run.flow.lines_after > 0:
+                run.flow.rewound("ハーネスの巻き戻しの操作のあとに別の scene に移った")
             run.rollback.jumped()
 
     async def _rollback_edge(self, timing: str, seq: tuple[Step, ...]) -> bool:
