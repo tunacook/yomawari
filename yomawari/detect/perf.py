@@ -254,7 +254,9 @@ class PerfMonitor:
         self.cmd_bad: Counter[tuple[str, str]] = Counter()
         self.cmd_bad_vals: dict[tuple[str, str], list[float]] = {}  # R-08 の条件に当たった回の値
         self.cmd_stats: dict[str, dict[str, list[float]]] = {}
-        self.cmd_with: dict[str, set[str]] = {}
+        # (コマンド, 指標) → R-08 の条件に当たった回の前後 window_sec に実行したほかのコマンド。全部の回で集めると、
+        # よく使うコマンド（1000 回以上実行した）ではラン全体のコマンドが並んだ
+        self.cmd_with: dict[tuple[str, str], set[str]] = {}
         self.last_check = 0.0
 
     # --- 共通 ---
@@ -658,7 +660,7 @@ class PerfMonitor:
                 "cpu": f"ゲームの CPU 使用率が平均 +{statistics.mean(vals):.0f} ポイント上がった",
                 "gpu": f"ゲームの GPU 使用率が平均 +{statistics.mean(vals):.0f} ポイント上がり、FPS も落ちた"}[k]
         same = list(dict.fromkeys(x[0].key for x in group if x[0].key != c.key))
-        others = sorted(self.cmd_with.get(c.key, set()) - set(same))
+        others = sorted(self.cmd_with.get((c.key, k), set()) - set(same))
         tail = f"。同じときに悪くなったコマンド: {', '.join(f'`{o}`' for o in same)}" if same else ""
         tail += f"。同じころに実行したコマンド: {', '.join(f'`{o}`' for o in others)}" if others else ""
         out = self._issue("R-08", f"`{c.key}` の実行後 {win:.0f} 秒で、実行前より{what}（実行した {total} 回のうち {n} 回、行 `{c.line}`）{tail}",
@@ -694,8 +696,6 @@ class PerfMonitor:
         st = self.cmd_stats.setdefault(c.key, {})
         for k, v in effects.items():
             st.setdefault(k, []).append(v)
-        self.cmd_with.setdefault(c.key, set()).update(k for t, k in self.recent_cmds
-                                                      if abs(t - c.t) <= win and k != c.key)
         if not self.has("R-08"):
             return
         limits = {"fps": float(self.p("R-08", "fps_drop_ratio")), "cpu": float(self.p("R-08", "cpu_add")),
@@ -707,6 +707,8 @@ class PerfMonitor:
                 continue  # FPS が落ちていなければ、GPU は使っても構わない
             self.cmd_bad[(c.key, k)] += 1
             self.cmd_bad_vals.setdefault((c.key, k), []).append(v)
+            self.cmd_with.setdefault((c.key, k), set()).update(o for t, o in self.recent_cmds
+                                                               if abs(t - c.t) <= win and o != c.key)
             if self.cmd_bad[(c.key, k)] >= int(self.p("R-08", "repeats")):
                 self.r08_cands.append((c, k, v, now, wall))
 
