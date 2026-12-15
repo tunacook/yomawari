@@ -39,6 +39,11 @@ def test_previous_run(tmp_path):
     assert previous_run(tmp_path, "2026-01-01_0100_dev", "dev") is None
     assert previous_run(tmp_path, "2026-01-04_0100_other", "other").name == "2026-01-03_0100_other"
     assert previous_run(tmp_path / "none", "x", "dev") is None
+    # 途中で止めたラン（始めてすぐ手で止めた）は飛ばす。run.json がないランは今までどおり比べる
+    (tmp_path / "2026-01-03_0200_dev").mkdir()
+    _write(tmp_path / "2026-01-03_0300_dev", [])
+    (tmp_path / "2026-01-03_0300_dev" / "run.json").write_text(json.dumps({"interrupted": True}))
+    assert previous_run(tmp_path, "2026-01-04_0100_dev", "dev").name == "2026-01-02_0100_dev_2"
 
 
 def test_item_titles_use_report_grouping():

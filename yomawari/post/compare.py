@@ -1,12 +1,13 @@
 """前回のランとの比較（DESIGN.md §12「レポート構成」）。
 
-比べる相手は、同じビルドの、このランより前に始めたいちばん新しいラン（`events.jsonl` があるもの）。検出は、レポートの
+比べる相手は、同じビルドの、このランより前に始めたいちばん新しいラン（`events.jsonl` があり、途中で止めていないもの）。検出は、レポートの
 「やること」と同じまとめ方（post/digest.py の item_key）で項目にして、項目ごとに「新規」「継続」「解消」に分ける。
 """
 
 from __future__ import annotations
 
 import dataclasses
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -25,16 +26,24 @@ class PrevRun:
 
 
 def previous_run(runs_dir: Path, run_id: str, build_name: str) -> Path | None:
-    """同じビルドの、run_id より前に始めたいちばん新しいラン。"""
+    """同じビルドの、run_id より前に始めたいちばん新しいラン。途中で止めたラン（run.json の interrupted）は飛ばす
+    （始めて 3 分で手で止めたランと比べ、前のランから続いている検出をすべて「新規」とした）。"""
     pat = re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}_\d{{4}}_{re.escape(build_name)}(_\d+)?")
     try:
         dirs = [p for p in runs_dir.iterdir() if p.is_dir() and pat.fullmatch(p.name) and p.name < run_id]
     except OSError:
         return None
     for d in sorted(dirs, key=lambda p: p.name, reverse=True):
-        if (d / "events.jsonl").is_file():
+        if (d / "events.jsonl").is_file() and not _interrupted(d):
             return d
     return None
+
+
+def _interrupted(run_dir: Path) -> bool:
+    try:
+        return bool(json.loads((run_dir / "run.json").read_text()).get("interrupted"))
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def _issues(events: list[dict]) -> list[Issue]:
