@@ -776,7 +776,8 @@ class VolumeEffectDetector(Detector):
     変わらない。見込みは 20·log10(後の値 / 前の値) dB（0 は min_volume として数える）。見込みが min_change_db 以上のときだけ、
     変える前の window_sec と、変えて settle_sec たってからの window_sec の中央値を比べ、変わった量が見込みの effect_ratio
     未満なら出す。比べるあいだに BGM が変わった・ボイスが鳴った・ほかの設定を変えた・音が小さすぎる（silent_db 未満）・
-    heartbeat が min_samples に足りないときは判定しない。BGM が鳴っていないときの bgm_volume も判定しない（効果音だけが
+    heartbeat が min_samples に足りないときは判定しない。前後どちらかの音の大きさの幅が、見込みの max_spread_ratio 倍を
+    超えたときも判定しない（効果音で ±3 dB 揺れ、約 -3 dB 下がったのを -0.9 dB と測って出した）。BGM が鳴っていないときの bgm_volume も判定しない（効果音だけが
     鳴っているあいだに BGM の音量を上げ、出力が変わらないのを効いていないとした）。効果音・ボイスの音量は、ほかの音と
     分けられないので見ない。"""
 
@@ -792,6 +793,7 @@ class VolumeEffectDetector(Detector):
         self.silent = float(p("silent_db"))
         self.min_samples = int(p("min_samples"))
         self.min_volume = float(p("min_volume"))
+        self.max_spread = float(p("max_spread_ratio"))
         self.levels: list[tuple[float, float]] = []  # (時刻, audio_db)
         self.marks: list[float] = []  # BGM・ボイスが変わった時刻（比べるあいだにあれば判定しない）
         self.voice = False
@@ -867,6 +869,8 @@ class VolumeEffectDetector(Detector):
             b, a = _median(before), _median(after)
             if max(a, b) < self.silent:
                 continue
+            if max(max(w) - min(w) for w in (before, after)) > abs(expected) * self.max_spread:
+                continue  # 効果音などで揺れていて、変わった量を測れない
             observed = a - b
             if observed / expected >= self.ratio:
                 continue

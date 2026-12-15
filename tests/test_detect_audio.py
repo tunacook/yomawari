@@ -111,6 +111,12 @@ def test_a03_volume_effective_or_not_judged(repo_rules):
     events = [settings(0, bgm=0.0), ev("bgm_play", 0, id="Music/A"), ev("bgm_stop", 5, id="Music/A"),
               settings(15, bgm=0.8)] + [hb(t, -38.0) for t in range(1, 30)]
     assert run(e, events, ticks=range(0, 30)) == []
+    # 前後の音が揺れている（効果音など）: 幅が見込み（-6 dB）の半分を超えたら判定しない。揺れが小さければ判定する
+    for swing, n in ((2.0, 0), (1.0, 1)):
+        e = Engine({"A-03": repo_rules["A-03"]})
+        events = [settings(0), ev("bgm_play", 0, id="Music/A"), settings(15, master=0.5)]
+        events += [hb(t, -29.0 + (swing if t % 2 else -swing)) for t in range(1, 30)]
+        assert len(run(e, events, ticks=range(0, 30))) == n, swing
     # 古いパッケージ（audio_db を出さない）
     e = Engine({"A-03": repo_rules["A-03"]})
     events = [settings(0), settings(15, master=0.1)] + [ev("heartbeat", t, fps=60) for t in range(1, 30)]

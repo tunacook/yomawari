@@ -460,8 +460,9 @@ rules:
       master_volume・bgm_volume を変えたのに、出力の大きさ（heartbeat の audio_db）の変わり方が、見込み
       （20·log10(後 / 前) dB）の effect_ratio 未満だった。見込みが min_change_db 以上のときだけ、変える前の window_sec 秒と、
       変えて settle_sec 秒たってからの window_sec 秒の中央値で比べる。そのあいだに BGM・ボイス・ほかの設定が変わったとき、
-      音が silent_db 未満のとき、heartbeat が min_samples 回に足りないとき、BGM が鳴っていないときの bgm_volume は
-      判定しない
+      音が silent_db 未満のとき、heartbeat が min_samples 回に足りないとき、BGM が鳴っていないときの bgm_volume、
+      前後どちらかの window_sec 秒で音の大きさの幅（最大 − 最小）が見込みの max_spread_ratio 倍を超えたとき（効果音などで
+      揺れていて、変わった量を測れない）は判定しない
     params:
       min_change_db: 6
       window_sec: 5
@@ -470,6 +471,7 @@ rules:
       silent_db: -60
       min_samples: 3
       min_volume: 0.01
+      max_spread_ratio: 0.5  # 見込み -6 dB なら幅 3 dB まで。効果音で ±3 dB 揺れ、約 -3 dB の変化が -0.9 dB と測られた
 
   - id: R-01
     severity: major
