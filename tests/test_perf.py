@@ -231,6 +231,24 @@ def test_r08_one_slowdown_is_one_issue_for_commands_run_together(repo_rules, rep
     assert "R-08" not in s2.ids()
 
 
+def test_r08_lists_only_commands_near_the_slow_runs(repo_rules, repo_perf):
+    # 「同じころに実行したコマンド」は、条件に当たった回の近くのものだけ。重くならなかった回の近くのものは書かない
+    # （1000 回以上実行したコマンドで、ラン全体のコマンドが並んだ）
+    s = warm(repo_rules, repo_perf)
+    for n in range(3):
+        s.feed("game", "command", name="camera", line_id=f"Main:{n}.0")
+        s.feed("game", "command", name="back", target=f"Calm{n}", line_id=f"Main:{n}.1")
+        s.step(10)
+    for n in range(2):
+        s.feed("game", "command", name="camera", line_id=f"Main:{10 + n}.0")
+        s.feed("game", "command", name="back", target="Heavy", line_id=f"Main:{10 + n}.1")
+        s.step(4, fps=30)
+        s.step(6)
+    issues = [i for i in s.issues if i.rule_id == "R-08" and "@camera" in i.key]
+    assert issues and "`@back Heavy`" in issues[0].detail
+    assert "Calm" not in issues[0].detail
+
+
 def test_r01_memory_growth_and_r03_threads(repo_rules, repo_perf):
     s = Sim(repo_rules, repo_perf).step(30)
     for n in range(700):
