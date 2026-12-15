@@ -73,6 +73,23 @@ def test_rollback_button_in_backlog_is_learned_with_the_op_that_opened_it():
     assert run.rollback.best() == (WHEEL, ROLLBACK_BUTTON)
 
 
+def test_skip_is_never_learned_as_part_of_a_rollback():
+    # スキップ（キーを押し続け、_skip_read が離す）を巻き戻しの並びに入れると、差し込むときに Ctrl を押したまま離さず、
+    # 次の → キーが Ctrl+→ になってデスクトップが切り替わった
+    s, st, run, done = _session()
+    for n in range(5):
+        _game(s, st, "line", line_id=f"main/s1:{n}", text="t")
+    s._operated(Op("skip", arg="ctrl"))
+    _game(s, st, "menu", name="ListUI", modal=True, buttons=[{"name": "SelectButton", "rect": [0.4, 0.8, 0.6, 0.9]}])
+    s._operated(Op("click", st.targets()[0]))
+    _game(s, st, "menu_close", name="ListUI")
+    _game(s, st, "line", line_id="main/s1:2", text="t")
+    assert run.rollback.best() == (("click", "ListUI/SelectButton"),)
+    s._operated(Op("skip", arg="ctrl"))
+    _game(s, st, "line", line_id="main/s1:1", text="t")
+    assert all(k != "skip" for seq in run.rollback.learned for k, _a in seq)
+
+
 def test_rollback_edge_replays_learned_sequence():
     s, st, run, done = _session(rollback_check_sec=0, rollback_menu_wait_sec=0)
     run.rollback.learned[(WHEEL, ROLLBACK_BUTTON)] = 1
