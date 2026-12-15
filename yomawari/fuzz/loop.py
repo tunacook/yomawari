@@ -811,12 +811,15 @@ class FuzzSession:
             self.run.resume_load = None
         if ev.kind == "load" and d.get("phase") == "start":
             self._note_internal_save(d.get("slot"))
-        if (ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None
-                and (self._from_save_screen() or str(d.get("slot")) not in self.run.experience.internal_saves)):
+        if (ev.kind == "load" and d.get("phase") == "start"
+                and (self._from_save_screen()
+                     or (self.run.flow.active is None and str(d.get("slot")) not in self.run.experience.internal_saves))):
             # 流れの外でセーブをロードした（続きから遊ぶ・ロードの行き来）。流れの中のロード（思い出から本編に戻る）と、
             # ゲームが自分でロードしたセーブ（流れの外で読んだ思い出から本編に戻る）は除く。ゲームが自分でロードしても、
             # 開示の状態は変わらない。忘れると、流れの外で読んだ思い出を、戻るたびに読み直した（同じ思い出を 5 回読んだ）。
-            # ゲームが自分でロードしたと覚えたセーブでも、セーブの画面で選んでロードしたなら忘れる
+            # ゲームが自分でロードしたと覚えたセーブでも、セーブの画面で選んでロードしたなら忘れる。流れの中でも同じ
+            # （思い出を読んでいる途中に、読む前のセーブをセーブの画面からロードしたのに、読んだと覚えたままにしたので、
+            # 言葉のない思い出で「言葉を選ぶ」と空の言葉の一覧を閉じるのを 38 分繰り返した）
             self._forget_progress(f"セーブ（{d.get('slot')}）をロードした")
         if ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None:
             # 答えたあとにロードしたなら、また同じ質問に着いても、ゲームが外れと判定したのではない

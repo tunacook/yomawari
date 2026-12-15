@@ -951,6 +951,21 @@ def test_reveals_are_forgotten_when_progress_is_replaced():
     assert any("GameSave004" in e and "忘れた" in e for e in tr.events)
 
 
+def test_reveals_are_forgotten_when_save_screen_load_happens_inside_flow():
+    # 思い出を読んでいる途中（流れの中）に、読む前のセーブをセーブの画面からロードした。読んだと覚えたままにしたので、
+    # 言葉のない思い出で「言葉を選ぶ」と空の言葉の一覧を閉じるのを繰り返した
+    s, st, run, _ = _session()
+    run.flow = FlowTracker(parse_flows(tomllib.loads(ONCE_PROFILE)["flow"]))
+    _to_fragments(s, st, run, 0)
+    _weights(s, st)
+    tr = run.flow
+    assert tr.active is not None and tr.done_once
+    s._save_screen_at = time.monotonic()
+    s.on_event(Event("game", "load", {"slot": "GameAutoSave001", "phase": "start"}, 0))
+    assert not tr.done_once
+    assert any("GameAutoSave001" in e and "忘れた" in e for e in tr.events)
+
+
 def test_answered_option_that_keeps_missing_is_no_longer_favored():
     # 前に押して読めた思い出のサムネが、起動し直してロードしたあとはロックされていた。押して反応した
     # ことがあるので「反応しないボタン」とせず、暗いものの番で流れの選び方として優先し続け、反応しないまま押し続けた
