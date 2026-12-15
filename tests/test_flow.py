@@ -1778,6 +1778,27 @@ steps = [
 """
 
 
+def test_exhausted_note_is_dropped_when_the_question_is_solved_later():
+    # 「すべて試しても先に進めなかった」と書いたあと、同じランでその質問に正解したら、記録に出さない
+    # （選べるものの文字を読めないうちに書き、そのすぐあとに正解したのに「要確認」に出た）
+    s, st, run = _answer_session({"wrong_answer_prob": 0.0})
+    for text, cid in (("はい", "a"), ("いいえ", "b")):
+        _ask_yes_no(s, st, "main/s2:10")  # プロファイルに正解のない質問
+        _weights(s, st)
+        _choose(s, run, text, cid)
+        _feed(st, "choices_done")
+    _ask_yes_no(s, st, "main/s2:10")
+    _weights(s, st)
+    assert any("すべて試しても" in n for n in run.flow.summary())
+    _choose(s, run, "いいえ", "b")
+    _feed(st, "choices_done")
+    for n in range(FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"main/s2:{20 + n}", "つづき")
+    _ask_yes_no(s, st, "main/s2:40")  # 別の質問に着いた: 前の答えで先へ進めた
+    _weights(s, st)
+    assert not any("すべて試しても" in n for n in run.flow.summary())
+
+
 def test_exhausted_question_answers_again_then_gives_up():
     # 試せる組み合わせ（思い出 1 つ・言葉 1 つ）をすべて試した質問で、言葉を選ぶ → 「この言葉で答える」の
     # 画面で、選んでいる思い出の枝を試し終えたとして一覧へ戻るボタンを優先し、言葉を選び直す、を 3 時間 15 分くり返した。

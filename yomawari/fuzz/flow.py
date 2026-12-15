@@ -366,6 +366,8 @@ class FlowTracker:
         # 同じ質問・別の質問を at で見分けるときに使う
         self.at_of: dict[str, str] = {}
         self.exhausted_noted: set[Ctx] = set()
+        self.exhausted_notes: dict[Ctx, str] = {}  # 質問 → 「すべて試しても先に進めなかった」の記録
+        self.solved: set[Ctx] = set()  # このランで正解した質問
         self.picked: Counter[tuple[Ctx, Path]] = Counter()  # このランで、その組み合わせを選んだ回数
         # すべて試し終えた質問で、選ぶ手順のボタンを押した回数。多すぎたら、その質問をあきらめる（abandoned）
         # （試し終えた質問で、言葉を選ぶ → 一覧へ戻るを 3 時間 15 分くり返した）
@@ -541,6 +543,7 @@ class FlowTracker:
                             if self.last_leaf not in self.wrong and self.last_leaf[0] not in self.proceeds:
                                 self.right.add(self.last_leaf)
                             self.judged.append((self.last_leaf, True))
+                            self.solved.add(self.last_leaf[0])
                     self.last_leaf = None
                     self.ctx_seen.add(self.ctx)
                     break
@@ -775,10 +778,10 @@ class FlowTracker:
             return
         self.exhausted_noted.add(self.ctx)
         tried = sum(1 for c, _p in self.leaves if c == self.ctx)
-        self.events.append(
-            f"流れ「{self.ctx[0]}」の `{self.ctx[1]}` で、試せる組み合わせ（{tried} 通り）をすべて試しても先に進めなかった"
-            f"（手順 {self.index + 1}。まだ開示されていないものが答えか、進めない不具合の可能性がある）"
-        )
+        note = (f"流れ「{self.ctx[0]}」の `{self.ctx[1]}` で、試せる組み合わせ（{tried} 通り）をすべて試しても先に進めなかった"
+                f"（手順 {self.index + 1}。まだ開示されていないものが答えか、進めない不具合の可能性がある）")
+        self.exhausted_notes[self.ctx] = note
+        self.events.append(note)
 
     def least_picked(self, options: set[str]) -> set[str]:
         """いまの選び方に足したとき、このランで選んだ回数がいちばん少ないもの。"""
@@ -979,4 +982,8 @@ class FlowTracker:
                        f"このランで新しく正解と分かったのは {max(new_right, 0)} 通り"
                        "（runs/_experience/<ゲーム>.json の flow_right に覚える）")
         keep = ("すべて試しても", "わざと外れ", "外れのはず", "正解のはず", "当たり外れは数えない")
-        return out + [e for e in self.events if any(k in e for k in keep)]
+        # 「すべて試しても先に進めなかった」と書いたあと、同じランでその質問に正解したなら、記録に出さない。選べるものの
+        # 文字をまだ読めず、プロファイルの正解と照らせないうちに書くことがある（そのすぐあとに正解したのに、不具合の
+        # 可能性として「要確認」に出た）
+        stale = {n for c, n in self.exhausted_notes.items() if c in self.solved}
+        return out + [e for e in self.events if any(k in e for k in keep) and e not in stale]
