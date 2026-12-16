@@ -3,6 +3,7 @@
 import asyncio
 import random
 
+from yomawari.config import FUZZ_DEFAULTS
 from yomawari.detect.engine import Engine
 from yomawari.events import Event
 from yomawari.fuzz.experience import Experience
@@ -333,6 +334,27 @@ def test_locale_route_with_right_click():
     cands = [Op("right_click", weight=1.0)] + [Op("click", t, weight=1.0) for t in st.targets()]
     w = {op.label: op.weight for op in s._apply_locale(cands)}
     assert w == {"right_click": 1.0, "click PauseUI/SettingsButton": 20.0, "click PauseUI/CloseButton": 1.0}
+
+
+def test_locale_route_stops_favoring_an_op_that_keeps_missing():
+    # 右クリックで開いたメニューの上の画面（言葉の一覧など）では右クリックが効かない。言語を戻しに行く操作は回数で重みを
+    # 下げないので、反応しない右クリックを 38 分押し続けた。その画面で続けて locale_miss_limit 回反応しなければ優先しない
+    st, run, s = _locale_session("en-US")
+    run.experience.locale_buttons = {"SettingsUI/Option_b": "ja-JP"}
+    run.experience.locale_routes = {"SettingsUI": ["right_click", "PauseUI/SettingsButton"]}
+    key, limit = state_key(st), FUZZ_DEFAULTS["locale_miss_limit"]
+
+    def weight():
+        return {op.label: op.weight for op in s._apply_locale([Op("right_click", weight=1.0)])}["right_click"]
+
+    for _ in range(limit - 1):
+        run.decider.feedback(key, Op("right_click"), False)
+    assert weight() == 20.0
+    run.decider.feedback(key, Op("right_click"), False)
+    assert weight() == 1.0
+    # 反応すれば、また優先する
+    run.decider.feedback(key, Op("right_click"), True)
+    assert weight() == 20.0
 
 
 def _labels(cands):

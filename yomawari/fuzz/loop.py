@@ -1541,11 +1541,15 @@ class FuzzSession:
                     opens = steps[i + 1].split("/", 1)[0] if i + 1 < len(steps) else m
                     if opens not in self.state.menus:
                         route.add(step)
+        # この画面で続けて locale_miss_limit 回反応しなかった操作には掛けない。掛けた操作は回数で重みを下げないので、
+        # 右クリックの効かない画面（右クリックで開いたメニューの上の画面）で右クリックを 38 分押し続けた
+        limit, key = int(self.cfg["locale_miss_limit"]), state_key(self.state)
+        misses = getattr(run.decider, "misses", None) or {}
         out = []
         for op in cands:
             t = op.target
-            if (t is not None and t.kind == "button" and (t.label in buttons or t.label in route)) or (
-                    t is None and op.label in route):
+            if ((t is not None and t.kind == "button" and (t.label in buttons or t.label in route)) or (
+                    t is None and op.label in route)) and not (limit > 0 and misses.get((key, op.label), 0) >= limit):
                 op = dataclasses.replace(op, novelty=False, by="locale").scaled("locale", f)
             out.append(op)
         return out
