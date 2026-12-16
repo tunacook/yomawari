@@ -90,6 +90,8 @@ def test_v03_window_stays_hidden_after_harness_tried(repo_rules):
     events = [stats(t, on_screen=False, front=False) for t in range(0, 40)] + [blocked(1)]
     issues = run(e, events, ticks=range(0, 40))
     assert [(i.rule_id, i.evidence["window"]) for i in issues] == [("V-03", "画面に出ていない（最小化など）")]
+    # 操作できないまま待つだけになる（7 時間止まった）ので、起動し直す
+    assert issues[0].action == "restart"
 
 
 def test_v03_not_front(repo_rules):

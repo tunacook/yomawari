@@ -620,6 +620,10 @@ class Harness:
             # ゲームを止める前に操作をやめる（止めている最中に押さないように）
             self._fuzz_task.cancel()
             self._fuzz_task = None
+        if self._session_fuzz is not None:
+            # 押したままのキーを離す。Ctrl を押したまま次の → キーを送り、デスクトップが切り替わってゲームが画面から
+            # 消えたことがある
+            self._session_fuzz.pointer.release_held()
         if proc.poll() is None:
             self._stopping = True
             await asyncio.to_thread(launcher.stop, proc, float(self.run_cfg["quit_timeout_sec"]))
