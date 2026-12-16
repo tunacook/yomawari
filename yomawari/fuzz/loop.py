@@ -2249,7 +2249,10 @@ class FuzzSession:
         run = self.run
         step = step_of(op)
         run.last_step = (step, time.monotonic())
-        if op.kind == "advance":
+        if op.kind in ("advance", "skip"):
+            # スキップは、キーを押し続けて _skip_read が離す操作。巻き戻しの並びに入れると、差し込むときにキーを押したまま
+            # 離さない（Ctrl を押したままにし、次の → キーが Ctrl+→ になってデスクトップが切り替わり、ゲームのウィンドウが
+            # 画面から消えたまま 7 時間操作できなかった）
             return
         top = self.state.top_modal()
         if op.target is not None and top is not None and op.target.menu == top.name and top.name in run.menu_opener:
@@ -2262,7 +2265,8 @@ class FuzzSession:
         run, d = self.run, ev.data
         if ev.kind == "menu" and d.get("modal") and d.get("name") not in run.menu_opener:
             last = run.last_step
-            if last is not None and time.monotonic() - last[1] <= float(self.cfg["progress_window_sec"]):
+            if (last is not None and last[0][0] != "skip"
+                    and time.monotonic() - last[1] <= float(self.cfg["progress_window_sec"])):
                 run.menu_opener[str(d.get("name"))] = last[0]
         elif ev.kind == "menu_close":
             run.menu_opener.pop(str(d.get("name")), None)
