@@ -77,6 +77,25 @@ class RecordingDriver:
     def hotkey(self, *names): ...
 
 
+def test_pointer_releases_keys_left_held():
+    # 押したままのキーは、ゲームを止めるときに離す（Ctrl を押したまま → キーを送り、デスクトップが切り替わった）
+    s = title_state()
+    win = FakeWindows(WindowInfo(42, ScreenRect(100, 50, 1280, 748), True), front=42)
+    drv = RecordingDriver()
+    ups = []
+    drv.key_down = lambda name: None
+    drv.key_up = ups.append
+    p = Pointer(win, drv, 42, s, activate_wait=0)
+    p.key_down("ctrl")
+    p.key_down("shift")
+    p.key_up("shift")
+    assert p.held == {"ctrl"}
+    p.release_held()
+    assert ups == ["shift", "ctrl"] and p.held == set()
+    p.release_held()
+    assert ups == ["shift", "ctrl"]
+
+
 def title_state():
     s = GameState()
     s.feed(Event("game", "resolution", {"w": 2560, "h": 1440, "mode": "Windowed"}))

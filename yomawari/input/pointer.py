@@ -84,6 +84,7 @@ class Pointer:
         # 操作を決めたときの state.ui_seq。入れておくと、入力を送る直前に押せるものの並びが変わっていれば送らない
         # （本文送りの Enter を送るあいだに選択肢が出て、フォーカスの当たった 1 つめを選び続けた）
         self.expect_ui: int | None = None
+        self.held: set[str] = set()  # key_down で押したままのキー
 
     def area(self) -> ClientArea:
         info = self.platform.window_info(self.pid)
@@ -249,9 +250,20 @@ class Pointer:
         self.ensure_front()
         self._check_screen()
         self.driver.key_down(name)
+        self.held.add(name)
 
     def key_up(self, name: str) -> None:
         self.driver.key_up(name)
+        self.held.discard(name)
+
+    def release_held(self) -> None:
+        """押したままのキーをすべて離す（ゲームを止めるとき。離し忘れたキーを、次の起動や人の入力に残さない）。"""
+        for name in sorted(self.held):
+            try:
+                self.driver.key_up(name)
+            except Exception:
+                pass
+        self.held.clear()
 
     def key(self, name: str, times: int = 1) -> None:
         self.area()  # ウィンドウが出ていなければ押さない
