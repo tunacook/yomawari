@@ -505,6 +505,29 @@ def test_verify_uses_only_ops_that_responded_more_than_once():
     assert [op.label for op in s._verify_candidates(cands(), key)] == [f"click {close.label}"]
 
 
+def test_verify_skips_ops_that_only_changed_the_same_screen():
+    # セーブの画面で、表示中のページのボタンで確かめた。前に押したときはほかのボタンの並びが変わって反応したが、
+    # そのページがもう出ていたので何も起きず、S-01 にした（ゲームは動いていた）。別の画面に切り替えた反応だけを数える
+    from .test_looks import CFG
+
+    s, st, run, _ = _verify_session()
+    key = "modal:Menu"
+    close, page = st.targets()
+    menu = {"name": "Menu", "modal": True, "buttons": [
+        {"name": "Close", "rect": [0.5, 0.1, 0.7, 0.25]}, {"name": "Other", "rect": [0.1, 0.5, 0.3, 0.65]}]}
+    paged = {**menu, "buttons": [*menu["buttons"], {"name": "Next", "rect": [0.8, 0.8, 0.9, 0.9]}]}
+    for _ in range(2):
+        s.pointer.driver.click = lambda *a, **k: st.feed(Event("game", "menu", paged, 0))
+        asyncio.run(s._normal(Op("click", page), key, False))
+        st.feed(Event("game", "menu", menu, 0))
+        s.pointer.driver.click = lambda *a, **k: st.feed(Event("game", "menu_close", {"name": "Menu"}, 0))
+        asyncio.run(s._normal(Op("click", close), key, False))
+        st.feed(Event("game", "menu", menu, 0))
+    assert (key, f"click {page.label}") in run.responsive
+    cands = normal_candidates(st, Guard({}), CFG["weights"], False)
+    assert [op.label for op in s._verify_candidates(cands, key)] == [f"click {close.label}"]
+
+
 def test_s01_presses_the_same_op_again_when_nothing_else_can_check():
     # 開いて 1 秒のバックログで、それまで 8 回とも反応した Esc に反応がなく、ほかに確かめる操作が
     # なかったので、すぐ S-01 にして再起動した。画面が開く演出のあいだは入力を受けないゲームがある。ほかに確かめる操作が

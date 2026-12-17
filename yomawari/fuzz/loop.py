@@ -189,7 +189,9 @@ class FuzzRun:
     labels: set[str] = field(default_factory=set)
     recent: deque[str] = field(default_factory=lambda: deque(maxlen=10))
     responsive: set[tuple[str, str]] = field(default_factory=set)  # (状態, 操作) のうち、反応があったもの
-    hits: Counter[tuple[str, str]] = field(default_factory=Counter)  # (状態, 操作) ごとの、反応があった回数
+    # (状態, 操作) ごとの、反応して別の画面に切り替えた・セリフを進めた回数。応答確認に使う操作を選ぶのに使う。
+    # 同じ画面の中身だけが変わった反応（ページ・タブ・スクロール）は数えない。すでにその状態だと、押しても何も起きない
+    hits: Counter[tuple[str, str]] = field(default_factory=Counter)
     # 押すと切り替わる操作（トグル、押すと設定の値だけが変わるもの、ほかのボタンの文字だけが変わるページ・タブ）。
     # オンになったあとは、もう一度押しても何も起きないことがあるので、応答確認に使わない
     # （押してロードに切り替えたタブを応答確認で押し直し、S-01 にした）
@@ -3152,6 +3154,9 @@ class FuzzSession:
         変わるもの）も使わない。すでにオンなら、押しても何も起きない。
         同じ状態で response_min_hits 回以上反応したものだけを使う。1 回反応しただけの操作は、たまたま画面が変わったのと
         重なっただけのことがある（バックログで 1 回だけ反応とみなした右クリックで確かめ、S-01 にした）。
+        数えるのは、別の画面に切り替えたか、セリフを進めた反応だけ（run.hits）。同じ画面の中身だけを変えた操作
+        （ページ・タブ・スクロール）は、すでにその状態だと押しても何も起きない（セーブの画面で、表示中のページのボタンで
+        確かめて S-01 にした。ゲームは動いていた）。
         _verify_retry の操作は、反応がなかったあとでも（押しても反応しないと見込むようになっていても）、もう一度押すために使う。"""
         quiet = self._quiet()
         return [op for op in cands
@@ -3268,7 +3273,8 @@ class FuzzSession:
                 self._maybe_edge("answer")
         if responded:
             self.run.responsive.add((key, op.label))
-            self.run.hits[(key, op.label)] += 1
+            if screen_changed or (self.state.line, self.state.line_done) != line_before:
+                self.run.hits[(key, op.label)] += 1
             # ほかのボタンの文字だけが変わった（ページ・タブを切り替えた）ものも、選ばれているものを押し直すと何も起きない
             # （セーブ画面で、表示中のページのボタンを応答確認で押し、S-01 にした）
             if op.target is not None and (op.target.type == "toggle" or texts_changed or (
