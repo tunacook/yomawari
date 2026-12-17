@@ -153,6 +153,16 @@ def for_stall(st: Stall, cfg: dict[str, Any]) -> tuple[str, str, str | None]:
                 f"ゲームは進めていた。ハーネスがロードを {st.loads} 回して、読んだことのある本文を {st.reread} 行読み直していた"
                 "（新しく読んだのは {0} 行）。ゲーム側の対応は不要".format(st.flow_new),
                 "ロードと、読んだことのある本文の読み直しがほとんどだった")
+    if (read and st.flow_new >= int(cfg["report_flow_read_min_lines"]) > 0
+            and st.flow_new / read >= float(cfg["report_flow_read_share"])):
+        # 本編の途中で、思い出などの流れに入り、まだ読んでいない本文を読んでいた。本編には届いていないので区間には
+        # なるが、ゲームは進めていた（区間の中身を手で読まないと、ゲームの不具合かどうか判断できなかった）
+        flows = "・".join(f"「{f}」" for f, _ in st.flows.most_common()) or "ゲームの流れ"
+        return ("ゲーム側は対応不要（ハーネスが流れの中で新しい本文を読んでいた）",
+                f"ゲームは進めていた。ハーネスが{flows}の中で、まだ読んでいない本文を {st.flow_new} 行読んでいた"
+                f"（読んだ本文の {st.flow_new * 100 // read}%）。本編の新しいところには届いていないが、"
+                "ゲーム側の対応は不要",
+                "読んだ本文の多くが、流れの中で新しく読んだ本文だった")
     if "ランが終わるまで" in st.ended:
         return ("先へ進む方法があるか確かめる",
                 "ランが終わるまで、この行より先に進めなかった。経過の最後を見て、行き止まり（作りかけ・エンディング）か、"

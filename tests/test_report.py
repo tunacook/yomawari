@@ -373,7 +373,8 @@ def test_stall_of_rereading_is_the_harness_detour():
     from yomawari.post.nextstep import for_stall
     from yomawari.post.stalls import Stall
 
-    cfg = {"report_detour_reread_share": 0.8, "report_detour_min_loads": 3, "report_loop_min_repeats": 20}
+    cfg = {"report_detour_reread_share": 0.8, "report_detour_min_loads": 3, "report_loop_min_repeats": 20,
+           "report_flow_read_min_lines": 100, "report_flow_read_share": 0.5}
     st = Stall("s", "e", 7440, 0, "a", "a:1", "", "`advance` のあと、新しいところへ進んだ", reread=3888, loads=21, flow_new=96)
     short, long, detour = for_stall(st, cfg)
     assert detour and short.startswith("ゲーム側は対応不要") and "ロードを 21 回" in long
@@ -384,9 +385,34 @@ def test_stall_of_rereading_is_the_harness_detour():
     st.issues = Counter({"R-07": 5})
     assert for_stall(st, cfg)[2]
     # 読み直しが少なければ遠回りとしない
-    st.reread, st.flow_new = 100, 400
+    st.reread, st.flow_new = 100, 40
     short, _, detour = for_stall(st, cfg)
     assert detour is None and short == "経過を見て、進めなかった理由を判断する"
+
+
+def test_stall_of_reading_new_lines_in_a_flow_needs_no_game_fix():
+    # 本編の途中で、思い出を読む流れに入り、まだ読んでいない思い出を 24 分読んでいた。ゲームは進めていたのに、
+    # 「経過を見て判断する」とだけ書き、2000 行の経過を手で読まないと分からなかった
+    from collections import Counter
+
+    from yomawari.post.nextstep import for_stall
+    from yomawari.post.stalls import Stall
+
+    cfg = {"report_detour_reread_share": 0.8, "report_detour_min_loads": 3, "report_loop_min_repeats": 20,
+           "report_flow_read_min_lines": 100, "report_flow_read_share": 0.5}
+    st = Stall("s", "e", 1440, 0, "a", "a:1", "", "`advance` のあと、新しいところへ進んだ", reread=430, loads=6,
+               flow_new=455, flows=Counter({"読む": 5}))
+    short, long, why = for_stall(st, cfg)
+    assert short == "ゲーム側は対応不要（ハーネスが流れの中で新しい本文を読んでいた）"
+    assert "「読む」の中で、まだ読んでいない本文を 455 行読んでいた（読んだ本文の 51%）" in long and why
+    # 流れの中で読んだ行が少なければ、ゲームが進めない状態だったかもしれないので判断を書かない
+    st.flow_new = 50
+    st.reread = 20
+    assert for_stall(st, cfg)[2] is None
+    st.flow_new, st.reread = 455, 600  # 読み直しのほうが多い
+    assert for_stall(st, cfg)[2] is None
+    st.reread = 430
+    assert for_stall(st, {**cfg, "report_flow_read_min_lines": 0})[2] is None  # 0 で見ない
 
 
 def test_stall_of_the_same_lines_over_and_over_is_the_harness_detour(tmp_path):
