@@ -2037,7 +2037,7 @@ class FuzzSession:
         pool: dict[str, str | None] = dict(texts)
         if run.resume_best is not None:
             pool["\0best"] = run.resume_best[1]
-        top = newest_slots(pool, time.time())
+        top = newest_slots(pool, time.time(), float(self.cfg["resume_stamp_slack_sec"]))
         if top and "\0best" not in top:
             label = sorted(top)[0]
             run.resume_best = (label, str(texts[label]))
@@ -2090,7 +2090,8 @@ class FuzzSession:
         bad = {t.label for t in saved if t.label in run.bad_saves and run.bad_saves[t.label] == t.text}
         saved = [t for t in saved if t.label not in bad]
         run.resume_texts = {t.label: t.text for t in saved}
-        newest = newest_slots({t.label: t.text for t in saved}, time.time()) or {t.label for t in saved}
+        slack = float(self.cfg["resume_stamp_slack_sec"])
+        newest = newest_slots({t.label: t.text for t in saved}, time.time(), slack) or {t.label for t in saved}
         # 選ばないセーブは、ページを送るかを決めるときは空のスロットと同じに扱う
         empty = inactive(targets, run.inactive_words, run.masked_chars) | bad
         # 文字を読めたのに日時がないスロットも、ロードするセーブではない。空を表す語（Empty）の読み違いで空と分からない

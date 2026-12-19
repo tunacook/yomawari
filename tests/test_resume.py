@@ -241,6 +241,17 @@ def test_impossible_time_is_not_a_save_stamp():
     assert newest_slots({"a": "2. 2026-11-05 10:00:00", "b": "3. 80:00:11 90-11-9202"}, now) == {"a"}
 
 
+def test_stamp_later_than_now_is_not_the_newest_save():
+    # 「02:18:17」の区切りを読み違えた「02-18:17」から時刻を「18:17」と取り、今より 15 時間あとのセーブとして選んで、
+    # 10 分前のセーブを置いて 4 章前のセーブをロードした。セーブは今より新しくならない
+    now = time.mktime((2026, 12, 19, 3, 23, 11, 0, 0, -1))
+    texts = {"a": "No.002 2026-12-19 03:12:30 本文", "b": "No.007 2026-12-19 02-18:17 本文",
+             "c": "No.004 2026-12-19 00:50:42 本文"}
+    assert newest_slots(texts, now) == {"a"}
+    # 少しあと（slack のうち）なら、時計のずれとしてセーブとみなす
+    assert newest_slots({"a": "No.002 2026-12-19 03:12:30", "d": "No.009 2026-12-19 03:23:40"}, now, 60) == {"d"}
+
+
 SAVE_FACTOR = FUZZ_DEFAULTS["save_first_factor"]
 RCLICK = [{"name": n, "rect": [0.4, 0.3 + 0.06 * i, 0.5, 0.35 + 0.06 * i]}
           for i, n in enumerate(["ToSave", "ToLoad", "ToTitle", "ToExit", "CloseButton"])]

@@ -112,18 +112,25 @@ def older_than(key: tuple[int, ...], wall: float, slack: float) -> bool:
     return slack < ago_sec(key, wall) < DAY_SEC - slack
 
 
-def newest_slots(texts: dict[str, str | None], now: float | None = None) -> set[str]:
+def newest_slots(texts: dict[str, str | None], now: float | None = None, slack: float = 0.0) -> set[str]:
     """スロットの label → 文字 から、いちばん新しいセーブのスロット。日時が読めないものは除く。
+
+    日付まで読めて、今より slack 秒以上あとの日時も除く。セーブは今より新しくならないので、崩れた読みである
+    （「02:18:17」の区切りを読み違えた「02-18:17」から、時刻を「18:17」と取った。今より 15 時間あとのセーブとして選び、
+    10 分前のセーブを置いて 4 章前のセーブをロードした）。
 
     日付が読めないスロットが1つでもあれば、どれも時刻だけで、今（now。既定は time.time()）から何秒前か（ago_sec）で比べる
     （日付の読めたものが、読めなかったものよりいつも新しくなってしまうため。「8.2026 1F06 14:51:52」より
     「9. 2026-1-06 12:58:58」を選び、前の章に戻った）。時刻の大小で比べると、日付をまたいだランで前日のセーブを選ぶ
     （日付が崩れた前日 23:29 のセーブを、当日 00:49〜01:00 のセーブより新しいとして 3 回ロードした）。"""
-    keys = {label: k for label, text in texts.items() if (k := stamp_key(text)) is not None}
+    wall = time.time() if now is None else now
+    t = time.localtime(wall + slack)
+    later = (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+    keys = {label: k for label, text in texts.items()
+            if (k := stamp_key(text)) is not None and (k[:3] == (0, 0, 0) or k <= later)}
     if not keys:
         return set()
     if any(k[:3] == (0, 0, 0) for k in keys.values()):
-        wall = time.time() if now is None else now
         keys = {label: (-ago_sec(k, wall),) for label, k in keys.items()}
     top = max(keys.values())
     return {label for label, k in keys.items() if k == top}
