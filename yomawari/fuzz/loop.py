@@ -227,7 +227,7 @@ class FuzzRun:
     resume_texts: dict[str, str | None] = field(default_factory=dict)  # 続きから遊ぶあいだに見えていたセーブ済みのスロットの文字
     resume_load: tuple[str, str | None] | None = None  # 続きから遊ぶためにロードしたスロットと文字（本文が出たら消す）
     bad_saves: dict[str, str | None] = field(default_factory=dict)  # ロードしても進めなかったスロットと文字。続きから遊ぶときに選ばない
-    save_first_until: float | None = None  # 終了ボタンを試す前にセーブしようとしているあいだ（この時刻まで）
+    save_first_until: float | None = None  # 終了ボタンを試す前・区間を始める前にセーブしようとしているあいだ（この時刻まで）
     save_first_checked: float | None = None  # セーブしようとしているあいだ、最後に見た時刻（流れの途中の時間を数えないため）
     exit_unsaved: bool = False  # セーブできないまま終了を試すことにした（流れの途中では終了を試さない）
     continue_previous: bool = False  # ランの最初の起動でも続きから遊ぶ（--continue）
@@ -318,6 +318,12 @@ class FuzzRun:
     burst_saved: tuple[dict[str, Any], str, str | None] | None = None  # 区間の前の (設定, mode, intent)
     burst_seen: set[str] = field(default_factory=set)  # 見たことのある地点
     bursts: list[tuple[str, float, int]] = field(default_factory=list)  # 終えた区間 (地点, 秒数, 操作数)
+    burst_pending: str | None = None  # 区間を始める前にセーブしようとしている地点（セーブしたら区間を始める）
+    burst_anchor: float | None = None  # 区間を始める前にセーブした time.time()（区間のあとに戻るセーブ）
+    burst_loaded: str | None = None  # 区間の間に、セーブの画面からロードしたセーブ
+    # 区間の間のロードで戻ったので、区間の前のセーブ（この time.time() にしたもの）へ戻ろうとしている。起動し直しても残す
+    return_wall: float | None = None
+    return_load_ready: bool = False  # 戻るあいだに、ロードのボタン（save_hints.resume）を押した（セーブの画面がロードの向き）
     # 本文の文脈から、どれを先に試すかを AI に聞く（fuzz/advisor.py）。None なら聞かない
     advisor: ChoiceAdvisor | None = None
     lines: deque[str] = field(default_factory=lambda: deque(maxlen=100))  # 最近の本文
@@ -704,6 +710,22 @@ class FuzzSession:
             return  # ランのうち区間に使ってよい割合を超える。先へ進めるのを優先する
         if run.rng.random() >= plan.prob:
             return
+        if run.burst_pending is not None or run.return_wall is not None:
+            return  # 前の区間の前のセーブ・区間のあとの戻りが終わっていない
+        if float(self.cfg["burst_save_first_sec"]) > 0 and run.save_hints.save_text + run.save_hints.save_name:
+            # 先にいまのところでセーブし、セーブしたら区間を始める（_on_burst_saved）。区間の間に古いセーブをロードして
+            # 話が戻ったら、区間のあとにこのセーブへ戻る（区間のダブルクリックの 2 回目が、開いたセーブの画面の古い
+            # スロットに当たってロードし、4 章前に戻ってランの終わりまで取り戻せなかった）
+            run.burst_pending = spot
+            run.save_first_until, run.save_first_checked = now + float(self.cfg["burst_save_first_sec"]), now
+            return
+        self._begin_burst(spot, now)
+
+    def _begin_burst(self, spot: str, now: float) -> None:
+        run = self.run
+        plan = run.burst_plan
+        assert plan is not None
+        run.burst_loaded = None
         run.burst_saved = (run.cfg, run.mode, run.intent)
         run.cfg, run.mode = run.burst_cfg, plan.mode
         if plan.intent is not None:
@@ -713,7 +735,7 @@ class FuzzSession:
         self.publish(Event("harness", "burst", {"phase": "start", "spot": spot, "sec": plan.sec, "mode": plan.mode},
                            self.launch))
 
-    def _end_burst(self, why: str) -> None:
+    def _end_burst(self, why: str, ended: bool = False) -> None:
         run = self.run
         if run.burst is None or run.burst_saved is None:
             return
@@ -727,6 +749,53 @@ class FuzzSession:
         run.bursts.append((spot, sec, ops))
         self.publish(Event("harness", "burst", {"phase": "end", "spot": spot, "sec": round(sec, 1), "ops": ops,
                                                 "why": why}, self.launch))
+        loaded, anchor = run.burst_loaded, run.burst_anchor
+        run.burst_loaded, run.burst_anchor = None, None
+        if loaded is None or anchor is None:
+            return
+        # 区間の間にセーブの画面からロードした。話が前に戻っているかもしれないので、区間の前のセーブへ戻る。起動が終わったなら、
+        # 次の起動で続きから遊ぶときに、そのセーブより新しいスロットを選ばない（_apply_resume）
+        run.return_wall = anchor
+        at = time.strftime("%H:%M:%S", time.localtime(anchor))
+        run.notes.append(f"区間（{spot}）の間にセーブ（{loaded}）をロードしたので、区間の前にセーブしたところ（{at}）へ"
+                         f"戻ろうとした（起動 #{self.launch}）")
+        if ended:
+            return
+        self._start_return()
+
+    def _start_return(self) -> None:
+        """区間の前にセーブしたところ（return_wall）へ、セーブの画面からロードして戻る。続きから遊ぶときと同じく、スロットの
+        文字の日時でセーブを探す（_apply_resume）。return_wall より新しいスロットは、区間の間・あとにできたものなので選ばない。"""
+        run = self.run
+        if float(self.cfg["resume_sec"]) <= 0:
+            run.return_wall = None
+            return
+        run.resume_until = time.monotonic() + float(self.cfg["resume_sec"])
+        run.resume_pages = 0
+        run.resume_texts = {}
+        run.resume_best, run.resume_settled = None, None
+        run.return_load_ready = False
+
+    def _on_burst_saved(self, slot: Any) -> None:
+        """区間を始める前のセーブができた。区間を始める。"""
+        run = self.run
+        spot = run.burst_pending
+        assert spot is not None
+        run.burst_pending = None
+        run.burst_anchor = run.saved_wall
+        run.notes.append(f"区間（{spot}）を始める前にセーブした（{slot}、起動 #{self.launch}）")
+        self._begin_burst(spot, time.monotonic())
+
+    def _burst_save_timeout(self, now: float) -> None:
+        """区間を始める前に burst_save_first_sec のあいだセーブできなければ、その区間は始めない（戻るところがないまま
+        古いセーブをロードすると、取り戻せない）。"""
+        run = self.run
+        if run.burst_pending is None or run.save_first_until is None or now < run.save_first_until:
+            return
+        run.notes.append(f"区間（{run.burst_pending}）を始める前に {float(self.cfg['burst_save_first_sec']):g} 秒セーブしようと"
+                         f"したが、セーブできなかったので、区間を始めなかった（起動 #{self.launch}）")
+        run.burst_pending = None
+        run.save_first_until = None
 
     def _remember_line(self, d: dict[str, Any]) -> None:
         """本文を覚える（AI に文脈として渡す。行はプロファイルの正解の質問と照らす）。"""
@@ -806,13 +875,16 @@ class FuzzSession:
                 if label is not None and label in self.run.resume_texts:
                     self.run.resume_load = (label, self.run.resume_texts[label])
                 self._end_resume(f"セーブ（{d.get('slot')}）をロードした")
-            elif ev.kind == "line":
+            elif ev.kind == "line" and self.run.return_wall is None:
+                # 区間のあとに戻るときは、ゲームの中から戻るので、本文が出ていても続ける
                 self._end_resume("本文が始まった（ロードせずに始めた）")
         if ev.kind == "line":
             # ロードしたセーブから本文が出た。このセーブからは進める
             self.run.resume_load = None
         if ev.kind == "load" and d.get("phase") == "start":
             self._note_internal_save(d.get("slot"))
+            if self.run.burst is not None and self._from_save_screen():
+                self.run.burst_loaded = str(d.get("slot"))
         if (ev.kind == "load" and d.get("phase") == "start"
                 and (self._from_save_screen()
                      or (self.run.flow.active is None and str(d.get("slot")) not in self.run.experience.internal_saves))):
@@ -838,7 +910,10 @@ class FuzzSession:
             self.run.exit_unsaved = False
             if self.run.save_first_until is not None:
                 self.run.save_first_until = None
-                self.run.notes.append(f"終了ボタンを試す前にセーブした（{d.get('slot')}、起動 #{self.launch}）")
+                if self.run.burst_pending is not None:
+                    self._on_burst_saved(d.get("slot"))
+                else:
+                    self.run.notes.append(f"終了ボタンを試す前にセーブした（{d.get('slot')}、起動 #{self.launch}）")
         new = place is not None and self.run.experience.reach(place)
         if new:
             self._credit("progress")
@@ -1055,7 +1130,9 @@ class FuzzSession:
         finally:
             if self._trigger is not None:
                 self._trigger.cancel()
-            self._end_burst("起動が終わった")
+            self._end_burst("起動が終わった", ended=True)
+            if self.run.burst_pending is not None:
+                self.run.burst_pending, self.run.save_first_until = None, None
             self._end_play()
 
     def _ready(self) -> bool:
@@ -1070,6 +1147,7 @@ class FuzzSession:
         self.run.volume_hold.observe(self.state.settings, now)
         if self.run.burst is not None and now >= self.run.burst[2]:
             self._end_burst("時間になった")
+        self._burst_save_timeout(now)
         sig = self.state.signature()
         if sig != self._sig:
             # 画面が変わった直後は、アニメーションが落ち着くまで待つ
@@ -2017,16 +2095,24 @@ class FuzzSession:
         run = self.run
         run.resume_load = None
         if (self.first and not run.continue_previous) or float(self.cfg["resume_sec"]) <= 0:
+            run.return_wall = None
             return
         run.resume_until = time.monotonic() + float(self.cfg["resume_sec"])
         run.resume_pages = 0
         run.resume_texts = {}
         run.resume_best, run.resume_settled = None, None
+        # 区間のあとに戻る途中で起動し直したなら（return_wall が残る）、続きから遊ぶときも区間の前のセーブを探す
+        run.return_load_ready = False
 
     def _end_resume(self, how: str) -> None:
-        self.run.resume_until = None
+        run = self.run
+        run.resume_until = None
+        if run.return_wall is not None:
+            run.return_wall = None
+            run.notes.append(f"区間の前にセーブしたところへ戻ろうとした: {how}（起動 #{self.launch}）")
+            return
         why = "前のランの続きから遊ぶ（--continue）ので" if self.first else "起動し直したので"
-        self.run.notes.append(f"{why}続きから遊ぼうとした: {how}（起動 #{self.launch}）")
+        run.notes.append(f"{why}続きから遊ぼうとした: {how}（起動 #{self.launch}）")
 
     def _note_best(self, saved: list[Target]) -> None:
         """見えているセーブ済みのスロットから、続きから遊ぶあいだに見たいちばん新しいセーブ（resume_best）を更新する。"""
@@ -2089,9 +2175,19 @@ class FuzzSession:
         # （止まった状態でセーブしたスロットを 14 回ロードし、再起動の上限で打ち切った）
         bad = {t.label for t in saved if t.label in run.bad_saves and run.bad_saves[t.label] == t.text}
         saved = [t for t in saved if t.label not in bad]
-        run.resume_texts = {t.label: t.text for t in saved}
         slack = float(self.cfg["resume_stamp_slack_sec"])
-        newest = newest_slots({t.label: t.text for t in saved}, time.time(), slack) or {t.label for t in saved}
+        returning = run.return_wall is not None
+        if returning:
+            # 区間のあとに戻るあいだは、区間の前のセーブより新しいスロット（区間の間・あとにできた、話の戻ったところの
+            # セーブ）を選ばない。日時の読めないスロットも選ばない
+            assert run.return_wall is not None
+            limit_wall = run.return_wall + slack
+            later = {t.label for t in saved if (k := stamp_key(t.text)) is None or not older_than(k, limit_wall, 0.0)}
+            bad |= later
+            saved = [t for t in saved if t.label not in later]
+        run.resume_texts = {t.label: t.text for t in saved}
+        newest = newest_slots({t.label: t.text for t in saved}, time.time(), slack) or (
+            set() if returning else {t.label for t in saved})
         # 選ばないセーブは、ページを送るかを決めるときは空のスロットと同じに扱う
         empty = inactive(targets, run.inactive_words, run.masked_chars) | bad
         # 文字を読めたのに日時がないスロットも、ロードするセーブではない。空を表す語（Empty）の読み違いで空と分からない
@@ -2115,7 +2211,8 @@ class FuzzSession:
                 # 見えなければ、見えているいちばん新しいセーブでよいとする
                 newest, paging = set(), True
         # 次のページがなければ探せないので、見えているものでよいとする
-        elif saved and has_next and self._older_than_own_save(newest, {t.label: t.text for t in saved}):
+        elif saved and has_next and self._older_than_own_save(newest, {t.label: t.text for t in saved},
+                                                              run.return_wall if returning else run.saved_wall):
             # 見えているセーブは、どれもこのランで最後にセーブしたときより古い。人は自分がどこにセーブしたかを覚えていて、
             # ほかのページを探す（22:44 に 16 番へセーブしたのに、起動し直したあと 1 ページ目の
             # 22:00 のセーブをロードし、44 分前に戻った）
@@ -2137,6 +2234,10 @@ class FuzzSession:
         # いちばん新しいセーブ以外は押さない。一覧の探索（list）の重みで古いセーブを選ぶと、何章も戻る
         # （15:58 のセーブがあるのに 14:54 のセーブをロードし、5 章戻って 30 分やり直した）
         stale = ({t.label for t in saved} - newest) | unread | bad
+        if returning and not run.return_load_ready:
+            # ゲームの中のセーブの画面は、セーブの向きで開いていることがある。その向きでスロットを押すと、戻るセーブを
+            # いまのところで上書きしてしまうので、ロードのボタン（save_hints.resume）を押すまでスロットを押さない
+            stale |= {t.label for t in saved} | {t.label for t in targets if _slot_stem(t.label) in run.slot_stems}
         out = []
         for op in cands:
             if _presses(op, stale):
@@ -2149,20 +2250,25 @@ class FuzzSession:
                 elif run.guard.book.role_of(t) == "new_game":
                     f = low
             out.append(op.scaled("resume", f))
+        if returning and not saved and not any(hints.resume(t) for t in targets):
+            # ロードのボタンが見えていなければ、セーブの画面を開いたときの開き方の最初の一歩（右クリックなど）を先に押す
+            out = self._boost_route_heads(out, boost, "resume")
         return out
 
-    def _older_than_own_save(self, newest: set[str], texts: dict[str, str | None]) -> bool:
+    def _older_than_own_save(self, newest: set[str], texts: dict[str, str | None], own: float | None) -> bool:
         """見えているいちばん新しいセーブが、このランで最後にセーブした時刻より古いか（resume_page_limit 回ページを送っても
-        見つからなければ、見えているものでよいとする）。"""
+        見つからなければ、見えているものでよいとする）。own は探すセーブの時刻（最後にセーブした時刻か、区間のあとに戻るなら
+        区間の前のセーブの時刻）。"""
         run = self.run
-        if run.saved_wall is None or not newest or run.resume_pages >= int(self.cfg["resume_page_limit"]):
+        if own is None or not newest or run.resume_pages >= int(self.cfg["resume_page_limit"]):
             return False
         slack = float(self.cfg["resume_stamp_slack_sec"])
         keys = [k for label in newest if (k := stamp_key(texts.get(label))) is not None]
-        if not keys or not all(older_than(k, run.saved_wall, slack) for k in keys):
+        if not keys or not all(older_than(k, own, slack) for k in keys):
             return False
-        at = time.strftime("%H:%M:%S", time.localtime(run.saved_wall))
-        note = (f"続きから遊ぶとき、見えているセーブがどれも最後にセーブした時刻（{at}）より古かったので、ページを送って探した"
+        at = time.strftime("%H:%M:%S", time.localtime(own))
+        what = "区間の前にセーブした" if run.return_wall is not None else "最後にセーブした"
+        note = (f"続きから遊ぶとき、見えているセーブがどれも{what}時刻（{at}）より古かったので、ページを送って探した"
                 f"（起動 #{self.launch}）")
         if note not in run.notes:
             run.notes.append(note)
@@ -2175,6 +2281,10 @@ class FuzzSession:
         先に save_first_sec のあいだセーブしようとする（22 分セーブしないまま終了ボタンを試し、
         起動し直したらロードするセーブがなく、はじめから遊び直した）。流れの途中（質問に答えているあいだ）は待つ。"""
         run, fresh = self.run, float(self.cfg["save_before_exit_sec"])
+        if run.burst_pending is not None or run.return_wall is not None:
+            # 区間の前にセーブしようとしているあいだ・区間のあとに戻るあいだは、終了を試さない（セーブしようとする時間は
+            # _burst_save_timeout で数える）
+            return False
         if fresh <= 0 or run.resume_until is not None:
             return True
         if run.exit_unsaved and run.flow.active is not None:
@@ -2228,10 +2338,20 @@ class FuzzSession:
         boost = float(self.cfg["save_first_factor"])
         if menus:
             empty = inactive([t for t in targets if t.menu in menus], run.inactive_words, run.masked_chars)
+            # 見えているスロットに空きがなければ、ページを送って空きのあるページを探す（区間の前のたびにセーブするので、
+            # 1 ページ目が埋まる）
+            # 文字を読む前のスロットがあるあいだは、空きかどうか分からないので送らない
+            unread = any(not t.text for t in targets if t.menu in menus and _slot_stem(t.label) in run.slot_stems)
+            paging = not unread and not any(t.label in empty for t in targets)
             return [op.scaled("save_first", boost)
-                    if op.target is not None and op.target.kind == "button"
-                    and (hints.save(op.target) or op.target.label in empty) else op for op in cands]
-        steps = {label for route in run.save_routes.values() for label in route}
+                    if op.target is not None and op.target.kind == "button" and op.target.menu in menus
+                    and (hints.save(op.target) or op.target.label in empty or (paging and hints.next_page(op.target)))
+                    else op for op in cands]
+        return self._boost_routes(cands, boost, "save_first")
+
+    def _boost_routes(self, cands: list[Op], boost: float, by: str) -> list[Op]:
+        """セーブの画面の開き方（save_routes）の操作の重みに boost を掛ける。"""
+        steps = {label for route in self.run.save_routes.values() for label in route}
         # 開き方の最初の一歩の右クリック・キーは、本文を読んでいる画面から外側の画面を開いた操作。ほかの modal な画面が
         # 手前に出ているあいだは効かないので、優先しない（設定の画面が開いたまま、右クリックを押し続けた）
         head = self.state.top_modal() is None
@@ -2241,15 +2361,31 @@ class FuzzSession:
             # 開き方の最初の一歩が右クリック・キーなら、その操作（ボタンでない）も押しにいく
             if (t is not None and t.kind == "button" and t.label in steps) or (
                     t is None and head and op.label in steps):
-                op = dataclasses.replace(op, novelty=False, by="save_first").scaled("save_first", boost)
+                op = dataclasses.replace(op, novelty=False, by=by).scaled(by, boost)
             out.append(op)
         return out
+
+    def _boost_route_heads(self, cands: list[Op], boost: float, by: str) -> list[Op]:
+        """セーブの画面の開き方の最初の一歩のうち、ボタンでない操作（右クリック・キー）だけの重みに boost を掛ける。途中の
+        ボタン（右クリックメニューのセーブなど）は、セーブの向きで開くことがあるので押しにいかない（ロードのボタンは
+        save_hints.resume で押しにいく）。"""
+        heads = {route[0] for route in self.run.save_routes.values() if route}
+        if self.state.top_modal() is not None:
+            return cands
+        return [dataclasses.replace(op, novelty=False, by=by).scaled(by, boost)
+                if op.target is None and op.label in heads else op for op in cands]
 
     # --- 巻き戻しのエッジケース（fuzz/rollback.py） ---
 
     def _operated(self, op: Op) -> None:
         """ハーネスが操作した。本文送りのほかは、次に前の行が出たら巻き戻しとして覚えるために控える。"""
         run = self.run
+        if run.return_wall is not None and op.target is not None and op.target.kind == "button":
+            # 戻るあいだに押したロードのボタン・セーブのボタンで、セーブの画面の向きを覚える（_apply_resume）
+            if run.save_hints.resume(op.target):
+                run.return_load_ready = True
+            elif run.save_hints.save(op.target):
+                run.return_load_ready = False
         step = step_of(op)
         run.last_step = (step, time.monotonic())
         if op.kind in ("advance", "skip"):
