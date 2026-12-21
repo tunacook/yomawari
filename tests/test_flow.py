@@ -1865,7 +1865,8 @@ def test_exhausted_question_answers_again_then_gives_up():
     ask()
     _weights(s, st)
     assert tr.active is None
-    # 開示の状態が変わったら（流れの外でセーブをロードした）、もう一度流れに沿う
+    # 開示の状態が変わったら（流れの外でセーブの画面からロードした）、もう一度流れに沿う
+    s._save_screen_last = True
     s.on_event(Event("game", "load", {"slot": "GameSave004", "phase": "start"}, 0))
     _weights(s, st)
     assert tr.active is not None and not tr.abandoned

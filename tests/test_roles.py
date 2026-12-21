@@ -371,6 +371,23 @@ def test_title_menu_that_gets_buttons_later():
     assert st.title_menu == "TitleUI"
 
 
+def test_title_menu_is_not_a_modal_menu_opened_before_the_title():
+    # 起動の直後に右クリックを送り、タイトル画面がボタンを出す前に右クリックのメニュー（modal）が開いた
+    st = GameState()
+    feed = lambda kind, **d: st.feed(Event("game", kind, d, 0))
+    feed("menu", name="TitleUI", modal=False, buttons=[])
+    feed("menu", name="QuickMenuUI", modal=True, buttons=[{"name": "ToSave", "rect": [0.1, 0.1, 0.2, 0.2]}])
+    assert st.title_menu is None
+    feed("menu_close", name="QuickMenuUI")
+    feed("menu", name="TitleUI", modal=False, buttons=[{"name": "Start", "rect": [0.1, 0.1, 0.2, 0.2]}])
+    assert st.title_menu == "TitleUI"
+    # 本編でメニューを開き直しても、タイトルに戻ったとは数えない
+    feed("menu_close", name="TitleUI")
+    feed("line", line_id="s1:1")
+    feed("menu", name="QuickMenuUI", modal=True, buttons=[{"name": "ToSave", "rect": [0.1, 0.1, 0.2, 0.2]}])
+    assert st.title_returns == 0
+
+
 def test_roles_are_per_button_not_per_name():
     book = RoleBook(HINTS)
     book.confirm("AlbumUI/Slot#3", "external", "前面のアプリがゲーム以外に切り替わった")
