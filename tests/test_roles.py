@@ -388,6 +388,25 @@ def test_title_menu_is_not_a_modal_menu_opened_before_the_title():
     assert st.title_returns == 0
 
 
+def test_to_title_confirmed_from_another_title_screen_is_dropped(tmp_path):
+    # 前のランで、タイトル画面の前に開いたメニューをタイトル画面と見て、先へ進むボタンを to_title と確定していた
+    path = tmp_path / "game.json"
+    old = RoleBook(HINTS, path)
+    old.confirm("StoryUI/Next", "to_title", "タイトル画面（QuickMenuUI）が再び出た")
+    old.confirm("QuickMenuUI/Back", "to_title", "タイトル画面（TitleUI）が再び出た")
+    old.save()
+    book = RoleBook(HINTS, path)
+    st = GameState()
+    run = FuzzRun(mode="random", decider=RandomDecider(random.Random(1), 0.3), guard=Guard({}, book=book),
+                  rng=random.Random(1), cfg=CFG, response_timeout=0.25)
+    windows = FakeWindows(WindowInfo(1, ScreenRect(0, 0, 1000, 500), True))
+    s = FuzzSession(run, st, Pointer(windows, None, 1, st, activate_wait=0), lambda _: None, 0, lambda _: None)
+    _feed(s, st, "menu", name="TitleUI", modal=False, buttons=[{"name": "Start", "rect": [0.1, 0.1, 0.2, 0.2]}])
+    assert book.entries["StoryUI/Next"].status == "cancelled"
+    assert book.role_of(Target("button", "StoryUI", "Next", (0.8, 0.8, 0.9, 0.9))) is None
+    assert book.entries["QuickMenuUI/Back"].status == "confirmed"  # いまのタイトル画面から確定したものは残す
+
+
 def test_roles_are_per_button_not_per_name():
     book = RoleBook(HINTS)
     book.confirm("AlbumUI/Slot#3", "external", "前面のアプリがゲーム以外に切り替わった")

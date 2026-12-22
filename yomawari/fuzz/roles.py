@@ -27,6 +27,14 @@ CONFIRMABLE = ("exit", "external", "to_title", "system_setting")
 # キーワードからした推定の根拠の書き出し（RoleHints.estimate）。押した結果からした推定（suspect）と分ける
 _HINTED = ("文字「", "名前「")
 
+# タイトル画面の再表示から to_title と確定したときの根拠。どの画面をタイトル画面と見て確定したかを、あとで読み取る
+# （RoleBook.drop_other_titles）
+_TITLE_RETURN = re.compile(r"^タイトル画面（(.+)）が再び出た$")
+
+
+def title_return_evidence(title: str) -> str:
+    return f"タイトル画面（{title}）が再び出た"
+
 
 class RoleHintError(RuleError):
     pass
@@ -218,6 +226,24 @@ class RoleBook:
         e.status = "cancelled"
         self.new.append(f"`{key}` は `{role}` と確定していたが、押すと{observed}ので取り消した")
         return True
+
+    def drop_other_titles(self, title: str) -> list[str]:
+        """いまタイトル画面と見ている画面と違う画面の再表示から、to_title と確定したものを取り消す。取り消したキーを返す。
+
+        タイトル画面を見誤っていたランの確定は、見誤りを直しても覚えたまま残る（タイトル画面の前に開いたメニューを
+        タイトル画面と見て、話の区切りの画面で先へ進むボタンを to_title と確定した。次のランでも押さず、5 時間進めなかった）。
+        前のランで覚えた確定も、起動してタイトル画面が分かったところで見直す。押して本当にタイトル画面へ戻れば、また確定する。
+        """
+        dropped = []
+        for key, e in self.entries.items():
+            m = _TITLE_RETURN.match(e.evidence)
+            if e.status != "confirmed" or e.role != "to_title" or m is None or m.group(1) == title:
+                continue
+            e.status = "cancelled"
+            dropped.append(key)
+            self.new.append(f"`{key}` は押すと{e.evidence}ので `to_title` と確定していたが、タイトル画面は"
+                            f" `{title}` なので取り消した")
+        return dropped
 
     def cancel(self, key: str, observed: str) -> None:
         """推定が外れていた。以降は推定を使わない（同じキーワードでまた推定し直さない）。"""
