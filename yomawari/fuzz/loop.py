@@ -615,6 +615,9 @@ class FuzzSession:
         self._stale_skips = 0
         self._title_returns = state.title_returns
         self._title_menu: str | None = None  # 役割の確定を見直したときのタイトル画面（_observe）
+        # 進めない区間で押した、イレギュラー操作でだけ押すボタン（_stuck_escape）。区間は最後に進んだ時刻で見分ける
+        self._escape_since: float | None = None
+        self._escape_pressed: set[str] = set()
         self._resolution_changes = state.resolution_changes
         # 選んだ選択肢（選択肢の本文の並び → 押した操作と、そのときまでに来た scene の数）。選んだあと scene が変わって、
         # ロードせずに同じ選択肢へ戻ってきたら、その選択肢は回り道（バッドエンドなど）として巻き戻しに数える（_choice_back）
@@ -1191,6 +1194,7 @@ class FuzzSession:
         cands = self.run.volume_hold.apply(cands, self.run.experience.setting_buttons, now)
         cands = self._one_mover(cands)
         cands = self.run.input_style.scale(cands)
+        cands = self._stuck_escape(cands, now)
         top = self.state.top_modal()
         if top is not None and not top.buttons and not self.state.busy:
             self._modal_since = self._modal_since or now
@@ -1219,6 +1223,10 @@ class FuzzSession:
         op = self.run.decider.choose(key, cands)
         if op is None:
             return  # 暗転中などで押せない。応答確認は次に押せるときまで持ち越す
+        if op.by == "stuck" and op.target is not None:
+            self._escape_pressed.add(op.target.label)
+            self.run.notes.append(f"新しい本文・scene・選択肢が {self.cfg['stuck_escape_sec']:g} 秒来なかったので、イレギュラー"
+                                  f"操作でだけ押す `{op.target.label}` を押した（起動 #{self.launch}）")
         if op.kind == "advance" and op.by == "normal" and not verify:
             skip = self._skip_key()
             if skip is not None:
@@ -2551,6 +2559,24 @@ class FuzzSession:
         r["left"] -= 1
         r["ops"].append(op.label)
         await self._normal(op, key, False)
+
+    def _stuck_escape(self, cands: list[Op], now: float) -> list[Op]:
+        """新しい本文・scene・選択肢が stuck_escape_sec 来なければ、いまの画面のイレギュラー操作でだけ押すボタンを、
+        区間ごとに 1 つずつ 1 回押す（ほかの候補より先に）。
+
+        役割を見誤ったボタン（先へ進むボタンをタイトルへ戻るボタンと確定した）しか先へ進む道がないと、通常のプレイでは
+        そのボタンをほとんど押さず、同じ画面で 5 時間進めなかった。本当にタイトルへ戻るボタンなら、タイトルから続きを遊ぶ。
+        """
+        sec = float(self.cfg["stuck_escape_sec"])
+        since = self.state.last_progress_t
+        if sec <= 0 or since is None or now - since < sec or self.run.burst is not None or self._exiting:
+            return cands
+        if since != self._escape_since:
+            self._escape_since, self._escape_pressed = since, set()
+        guard = self.run.guard
+        extra = [Op("click", t, by="stuck", why=(("stuck", round(now - since)),)) for t in self.state.targets()
+                 if not t.locked and t.label not in self._escape_pressed and guard.kind_of(t) == "irregular_only"]
+        return extra or cands
 
     def _exit_interval(self) -> float:
         """expect_exit のボタンを押す間隔。exit_min_interval_sec か、長いランではランの長さの exit_interval_ratio 倍。"""
