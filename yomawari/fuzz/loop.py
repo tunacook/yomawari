@@ -1208,7 +1208,7 @@ class FuzzSession:
         key = state_key(self.state)
         verify = False
         if self._verify_next:
-            known = self._verify_candidates(cands, key)
+            known = self._verify_candidates(cands, self._response_key(key))
             if known:
                 cands, verify = known, True
         op = self.run.decider.choose(key, cands)
@@ -3281,6 +3281,16 @@ class FuzzSession:
         return (seen >= int(self.cfg["disabled_look_min_seen"])
                 and self.run.look_faded[label] >= seen * float(self.cfg["disabled_look_min_share"]))
 
+    def _response_key(self, key: str) -> str:
+        """反応を数える状態（run.responsive・run.hits）。いちばん上の画面をゲームが開いたときは、ハーネスが開いた同じ
+        画面と分ける。同じ画面でも、ゲームが開いたときはモードが違い、効く操作が違うことがある（メニューから開いた
+        一覧は Esc で閉じるが、質問でゲームが開いた同じ一覧は、答えを選ぶまで Esc で閉じない。メニューから開いたときに
+        反応した Esc で、質問の一覧の応答を確かめて S-01 にした。ゲームは止まっていなかった）。"""
+        top = self.state.top_modal()
+        if top is not None and top.name not in self.run.opened_by and top.name not in self.run.opened_via:
+            return f"{key}（ゲームが開いた）"
+        return key
+
     def _verify_candidates(self, cands: list[Op], key: str) -> list[Op]:
         """応答確認に使える操作: 同じ状態で前に反応があったもの。
 
@@ -3326,11 +3336,12 @@ class FuzzSession:
         if commands_ran or interfered or len(self._verify_tried) >= self.run.response_checks:
             return False
         cands = normal_candidates(self.state, self.run.guard, self.cfg["weights"], False)
-        if not self._verify_candidates(cands, state_key(self.state)):
+        rkey = self._response_key(state_key(self.state))
+        if not self._verify_candidates(cands, rkey):
             if retried:
                 return False
             self._verify_retry = op.label
-            if not self._verify_candidates(cands, state_key(self.state)):
+            if not self._verify_candidates(cands, rkey):
                 self._verify_retry = None
                 return False
         self._verify_next = True
@@ -3356,6 +3367,7 @@ class FuzzSession:
         focused = (self.state.selected_target() if op.kind == "key" and op.target is None
                    and op.arg == self.run.input_style.submit_key else None)
         started = time.monotonic()
+        rkey = self._response_key(key)
         press = Press(key, op.label, started)
         self.run.presses.append(press)
         if not await self._do(op):
@@ -3409,9 +3421,9 @@ class FuzzSession:
                 self._answered()
                 self._maybe_edge("answer")
         if responded:
-            self.run.responsive.add((key, op.label))
+            self.run.responsive.add((rkey, op.label))
             if screen_changed or (self.state.line, self.state.line_done) != line_before:
-                self.run.hits[(key, op.label)] += 1
+                self.run.hits[(rkey, op.label)] += 1
             # ほかのボタンの文字だけが変わった（ページ・タブを切り替えた）ものも、選ばれているものを押し直すと何も起きない
             # （セーブ画面で、表示中のページのボタンを応答確認で押し、S-01 にした）
             if op.target is not None and (op.target.type == "toggle" or texts_changed or (
@@ -3500,7 +3512,7 @@ class FuzzSession:
         hb_age = time.monotonic() - self.state.last_game_t if self.state.last_game_t is not None else None
         commands_ran = self.state.commands != commands_before
         interfered = self._irregular_t >= started
-        recheck = self._recheck(op, key, verify, responded, commands_ran, interfered)
+        recheck = self._recheck(op, rkey, verify, responded, commands_ran, interfered)
         tried_before = self._verify_tried[:-1] if verify and not responded else []
         self.publish(
             Event(

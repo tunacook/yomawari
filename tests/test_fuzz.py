@@ -413,6 +413,7 @@ def test_s01_rechecks_with_another_op_before_raising():
     events = []
     s = FuzzSession(run, st, Pointer(windows, _Mouse(), 1, st, activate_wait=0), events.append, 0, lambda _: None)
     s.pointer.driver.click = lambda *a, **k: None  # 押しても画面は変わらない
+    run.opened_by["Menu"] = "click Opener"  # ハーネスが開いた画面
     key = "modal:Menu"
     tab, close, slot = st.targets()
     run.responsive |= {(key, f"click {t.label}") for t in (tab, close, slot)}
@@ -438,6 +439,27 @@ def test_s01_rechecks_with_another_op_before_raising():
     assert "「rapid_click 10」のあと" in issues[0].detail and f"click {tab.label} にも反応がありませんでした" in issues[0].detail
 
 
+def test_verify_does_not_use_ops_that_responded_on_the_same_screen_opened_by_the_harness():
+    # メニューから開いた一覧は Esc で閉じるが、質問でゲームが開いた同じ一覧は、答えを選ぶまで Esc で閉じない。
+    # メニューから開いたときに反応した Esc で、質問の一覧の応答を確かめて S-01 にした（ゲームは止まっていなかった）
+    from .test_looks import CFG
+
+    s, st, run, _ = _verify_session()
+    key = "modal:Menu"
+    close, _other = st.targets()
+    menu = {"name": "Menu", "modal": True, "buttons": [
+        {"name": "Close", "rect": [0.5, 0.1, 0.7, 0.25]}, {"name": "Other", "rect": [0.1, 0.5, 0.3, 0.65]}]}
+    s.pointer.driver.click = lambda *a, **k: st.feed(Event("game", "menu_close", {"name": "Menu"}, 0))
+    for _ in range(2):
+        asyncio.run(s._normal(Op("click", close), key, False))
+        st.feed(Event("game", "menu", menu, 0))
+    cands = lambda: normal_candidates(st, Guard({}), CFG["weights"], False)
+    assert [op.label for op in s._verify_candidates(cands(), s._response_key(key))] == [f"click {close.label}"]
+    # 同じ画面を、こんどはゲームが開いた
+    del run.opened_by["Menu"]
+    assert s._verify_candidates(cands(), s._response_key(key)) == []
+
+
 def test_verify_skips_switches():
     # 押してロードに切り替えたタブ（トグル）を、応答確認でもう一度押した。すでにオンなので何も起きず、
     # ほかに前に反応した操作もなかったので S-01 としてゲームを止めた。押すと切り替わるもの（トグル、押すと設定の値だけが
@@ -457,6 +479,7 @@ def test_verify_skips_switches():
     run = FuzzRun(mode="random", decider=RandomDecider(random.Random(1), 0.2), guard=Guard({}),
                   rng=random.Random(1), cfg=CFG, response_timeout=0.2)
     s = FuzzSession(run, st, Pointer(windows, _Mouse(), 1, st, activate_wait=0), lambda _: None, 0, lambda _: None)
+    run.opened_by["Menu"] = "click Opener"  # ハーネスが開いた画面
     key = "modal:Menu"
     toggle, option, close = st.targets()
     s.pointer.driver.click = lambda *a, **k: st.feed(Event("game", "settings", {**base, "locale": "en-US"}, 0))
@@ -480,6 +503,7 @@ def _verify_session(min_hits=2):
                   rng=random.Random(1), cfg=CFG, response_timeout=0.2, response_checks=2, response_min_hits=min_hits)
     events = []
     s = FuzzSession(run, st, Pointer(windows, _Mouse(), 1, st, activate_wait=0), events.append, 0, lambda _: None)
+    run.opened_by["Menu"] = "click Opener"  # ハーネスが開いた画面
     return s, st, run, events
 
 
