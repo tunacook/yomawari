@@ -39,6 +39,7 @@ from .decider import Decider
 from .experience import Experience, Press
 from .guard import Guard
 from .keyboard import DIRECTIONS, NAV, InputStyle, next_direction
+from .roles import title_return_evidence
 from .looks import Values, alike, brighter, brightest, dark, disabled_looks, groups, inactive, letters, masked, measure, text_inactive
 from .advisor import ChoiceAdvisor
 from .reading import assign, clearly_changed, text_changed, unread
@@ -613,6 +614,7 @@ class FuzzSession:
         self._decided_ui: int | None = None
         self._stale_skips = 0
         self._title_returns = state.title_returns
+        self._title_menu: str | None = None  # 役割の確定を見直したときのタイトル画面（_observe）
         self._resolution_changes = state.resolution_changes
         # 選んだ選択肢（選択肢の本文の並び → 押した操作と、そのときまでに来た scene の数）。選んだあと scene が変わって、
         # ロードせずに同じ選択肢へ戻ってきたら、その選択肢は回り道（バッドエンドなど）として巻き戻しに数える（_choice_back）
@@ -834,11 +836,14 @@ class FuzzSession:
         """タイトル画面の再表示と解像度の変化を、直前に押したボタンの役割として確定する。"""
         if ev.launch != self.launch:
             return
+        if self.state.title_menu is not None and self.state.title_menu != self._title_menu:
+            self._title_menu = self.state.title_menu
+            self.run.guard.book.drop_other_titles(self._title_menu)
         if self.state.title_returns != self._title_returns:
             self._title_returns = self.state.title_returns
             key = self.recent_press()
             if key is not None:
-                self.run.guard.book.confirm(key, "to_title", f"タイトル画面（{self.state.title_menu}）が再び出た")
+                self.run.guard.book.confirm(key, "to_title", title_return_evidence(str(self.state.title_menu)))
             self._credit("rewind")
             self.run.flow.title_returned()
             self.run.wrong_left.clear()  # 次にまた同じ質問に着いたら、わざと外れを答えるかを決め直す
