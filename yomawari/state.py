@@ -295,9 +295,12 @@ class GameState:
                 seen[bname] = seen.get(bname, 0) + 1
         buttons = [dataclasses.replace(b, repeated=True) if seen[b.name] > 1 else b for b in buttons]
         prev = self.menus.get(name)
-        if self.title_menu is None and buttons:
+        if self.title_menu is None and buttons and not d.get("modal"):
             # 最初はボタンなし（フェードイン中で押せない）で出て、あとからボタン付きで出し直すことがあるので、
-            # 新しく出たときに限らず、最初にボタンを持った menu をタイトルとする
+            # 新しく出たときに限らず、最初にボタンを持った menu をタイトルとする。タイトル画面はいちばん下の画面なので、
+            # modal の画面は取らない（起動の直後に送った右クリックで、タイトル画面がボタンを出す前に右クリックの
+            # メニューが開き、それをタイトル画面と覚えた。メニューを閉じるボタンや、幕間の先へ進むボタンを、
+            # タイトルに戻るボタンと確定し、先へ進むボタンを押さずに幕間で 3 時間 46 分進めなかった）
             self.title_menu = name
         elif prev is None and name == self.title_menu and self._played_since_title:
             self.title_returns += 1
