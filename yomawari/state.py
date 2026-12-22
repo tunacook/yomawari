@@ -153,6 +153,9 @@ class GameState:
     # 最後の本文のあとに実行したコマンドの行 ID（本文が出たら None に戻す）。本文のない演出の途中で検出したとき、
     # 場所を最後の本文の行ではなく、スクリプトが実際にいる行にするため（S-01 の場所が前の場面の行になった）
     command_line: str | None = None
+    # 最後の本文の行・コマンドの行を受けたときの scene（question_at。そのあと scene が変わったかを見る）
+    line_scene: str | None = None
+    command_scene: str | None = None
     # 画面の見た目から、後ろに下がったと判定した menu（ハーネスが画像で判定して入れる。fuzz/loop.py の _look）。
     # 押せる候補から除く。閉じたら除く
     behind: set[str] = field(default_factory=set)
@@ -265,6 +268,7 @@ class GameState:
             self.seen_lines.add(str(line_id))
         self.lines_total += 1
         self.line = {k: d.get(k) for k in ("label", "line_id", "speaker", "text")}
+        self.line_scene = self.scene
         self.line_done = False
         self.command_line = None
         self.last_progress_t = t
@@ -359,6 +363,7 @@ class GameState:
         self.commands += 1
         if d.get("line_id"):
             self.command_line = str(d["line_id"])
+            self.command_scene = self.scene
 
     def _on_load(self, d: dict[str, Any], t: float) -> None:
         self.loading = d.get("phase") == "start"
@@ -472,6 +477,21 @@ class GameState:
         押せないことを知らせる演出では変わらず、別の画面が開いた・閉じたときに変わる。
         """
         return self.scene, frozenset(m.name for m in self.menus.values() if m.buttons or m.modal)
+
+    def question_at(self) -> str:
+        """いま出ている質問の場所（行。なければ scene）。ふつうは最後の本文の行。
+
+        scene が変わって、本文がまだ来ないうちに質問が出たときは、前の scene の行ではなく、いまの scene で実行した
+        コマンドの行（なければ scene）にする。バッドエンドから「シナリオに戻る」で質問の手前へ戻ると、本文より先に
+        選択肢が出る。前の scene（バッドエンド）の行を質問の場所とし、その次の質問を「前の場面の質問に戻された」（S-07）とした。
+        """
+        line_id = str((self.line or {}).get("line_id") or "")
+        if not line_id or self.line_scene == self.scene or line_id.startswith(f"{self.scene}:"):
+            # セーブのロードで戻した行は、ロードのあとに scene が来るので、行の名前が scene に当たれば使う
+            return line_id or self.scene or ""
+        if self.command_line and self.command_scene == self.scene:
+            return self.command_line
+        return self.scene or line_id
 
     def snapshot(self) -> dict[str, Any]:
         top = self.top_modal()

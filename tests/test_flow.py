@@ -2609,6 +2609,27 @@ def test_going_to_an_earlier_question_in_the_same_scene_or_a_new_scene_is_not_se
     assert not [e for e in events if e.kind == "went_back"]
 
 
+def test_question_shown_before_any_line_of_the_returned_scene_is_placed_in_that_scene():
+    # バッドエンドから「シナリオに戻る」で質問の手前へ戻ると、本文より先に選択肢が出た。前の scene（バッドエンド）の
+    # 行を質問の場所とし、答えたあと同じ scene の次の質問に着いたのを、前の場面の質問に戻されたとした（S-07）
+    s, st, run, events, scene = _sent_back_session()
+    scene("ending/bad1")
+    for n in range(FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"ending/bad1:{n}", "バッドエンド")
+    scene("main/s2")
+    _feed(st, "command", name="stop", line_id="main/s2:9")
+    _feed(st, "choices", items=YES_NO)
+    _weights(s, st)
+    assert run.flow.ctx == ("選択肢で答える", "main/s2:9")
+    _choose(s, run, "いいえ", "b")
+    _feed(st, "choices_done")
+    for n in range(11, 11 + FUZZ_DEFAULTS["flow_retry_lines"] + 1):
+        _line(s, st, f"main/s2:{n}", "つづき")
+    _ask_yes_no(s, st, "main/s2:30")
+    _weights(s, st)
+    assert not [e for e in events if e.kind == "went_back"]
+
+
 def test_menu_opened_late_by_right_click_is_the_first_step_of_the_route():
     # 右クリックのあと、ほかの変化で応答ありとした時点では右クリックメニューがまだ出ていなかった。メニューの開き方を
     # 覚えず、思い出の一覧を開く道順から右クリックが抜け、バッドエンドの輪で一覧を読みに行く操作を優先できなかった。
