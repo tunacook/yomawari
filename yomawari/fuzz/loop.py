@@ -592,6 +592,7 @@ class FuzzSession:
         self._modal_open: set[str] = set()  # 開いているモーダル（menu・menu_close から）
         self._open_menus: set[str] = set()  # 開いている画面（menu・menu_close から）
         self._opener: tuple[float, str] | None = None  # 最後に押した、画面を開くことのある右クリック・キー (時刻, label)
+        self._command_frame: Any = None  # 最後にゲームがコマンドを実行したフレーム（_track_opened_via）
         self._toggle_keys: dict[str, str] = {}  # モーダル → それが出る直前（toggle_key_sec 以内）に押したキー
         self._toggle_tried: set[str] = set()  # 抜けられないときに、出る直前に押したキーをもう一度押したモーダル
         self._trigger: asyncio.Task[None] | None = None
@@ -1060,12 +1061,20 @@ class FuzzSession:
         出ていないことがある。思い出の一覧を開く道順から最初の右クリックが抜け、バッドエンドの輪で一覧を
         読みに行く操作を優先できず、同じバッドエンドを 15 分くり返した。"""
         name = str(ev.data.get("name"))
+        if ev.kind == "command":
+            self._command_frame = ev.data.get("f")
+            return
         if ev.kind == "menu_close":
             self._open_menus.discard(name)
             return
         if ev.kind != "menu" or name in self._open_menus:
             return
         self._open_menus.add(name)
+        if self._command_frame is not None and ev.data.get("f") == self._command_frame:
+            # 同じフレームでコマンドを実行していた: スクリプトが開いた画面。直前のキーで開いたとしない（Esc で右クリックの
+            # メニューを閉じた 1.4 秒後に、スクリプトが質問の一覧を開いた。Esc で開いた画面とみなして、ゲームが開いた画面と
+            # 分けず、前にハーネスが開いた一覧で反応した Esc で応答を確かめて S-01 にした）
+            return
         if (self._opener is not None and name not in self.run.opened_by and name not in self.run.opened_via
                 and ev.data.get("buttons") and time.monotonic() - self._opener[0] <= float(self.cfg["toggle_key_sec"])):
             self.run.opened_via[name] = self._opener[1]
