@@ -2651,6 +2651,18 @@ def test_menu_opened_late_by_right_click_is_the_first_step_of_the_route():
     s._opener = (time.monotonic() - 60, "right_click")
     s.on_event(Event("game", "menu", {"name": "MenuUI", "modal": True, "buttons": MENU}, 0))
     assert "MenuUI" not in run.opened_via
+    # キーを押した直後でも、同じフレームでコマンドを実行して開いた画面は、スクリプトが開いたもの
+    s, st, run, _ = _session()
+    s._opener = (time.monotonic(), "key esc")
+    s.on_event(Event("game", "command", {"name": "stop", "line_id": "s1:2", "f": 100}, 0))
+    s.on_event(Event("game", "menu", {"name": "MenuUI", "modal": True, "buttons": MENU, "f": 100}, 0))
+    assert "MenuUI" not in run.opened_via
+    # コマンドのあと、別のフレームで開いた画面は、これまでどおりキーで開いたとする
+    s, st, run, _ = _session()
+    s._opener = (time.monotonic(), "key esc")
+    s.on_event(Event("game", "command", {"name": "wait", "line_id": "s1:2", "f": 100}, 0))
+    s.on_event(Event("game", "menu", {"name": "MenuUI", "modal": True, "buttons": MENU, "f": 130}, 0))
+    assert run.opened_via["MenuUI"] == "key esc"
 
 
 def test_screen_route_is_not_shortened_by_a_missed_first_step():
