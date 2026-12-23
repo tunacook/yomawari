@@ -95,3 +95,20 @@ def test_key_is_remembered_before_the_presses_finish():
     s.pointer.key = press
     asyncio.run(s._do(Op("rapid_key", arg="space", irregular=True)))
     assert s._toggle_keys == {"HidePanel": "space"}
+
+
+def test_key_pressed_after_the_modal_opened_is_pressed_again():
+    # シナリオを移るあいだの入力を止めるパネルが開いているうちに、スペースの連打で UI を隠す機能が入り、同じパネルが
+    # 閉じずに残った。出る直前のキーはないが、開いたあとに押したキーをもう一度押す（Esc は抜ける操作にあるので除く）
+    st, run, s, done = _session()
+    _game(s, st, "menu", **_PANEL)
+    assert s._toggle_keys == {}
+    s._key_ops.append((time.monotonic(), "space"))
+    s._key_ops.append((time.monotonic(), "esc"))
+    _stuck_step(s)
+    assert done == ["key space"]
+    # 開く前に押したキーは使わない
+    st, run, s, done = _session()
+    s._key_ops.append((time.monotonic() - 10, "space"))
+    _game(s, st, "menu", **_PANEL)
+    assert s._toggle_op("escape") is None
