@@ -595,6 +595,7 @@ class FuzzSession:
         self._command_frame: Any = None  # 最後にゲームがコマンドを実行したフレーム（_track_opened_via）
         self._toggle_keys: dict[str, str] = {}  # モーダル → それが出る直前（toggle_key_sec 以内）に押したキー
         self._toggle_tried: set[str] = set()  # 抜けられないときに、出る直前に押したキーをもう一度押したモーダル
+        self._modal_opened_at: dict[str, float] = {}  # 開いているモーダル → 開いた時刻（_toggle_op）
         self._trigger: asyncio.Task[None] | None = None
         self._exiting = False
         self._pressed: str | None = None  # この起動で最後に押したボタン（次のボタンを押せたら、押しても終わらなかったもの）
@@ -1086,24 +1087,36 @@ class FuzzSession:
         name = str(ev.data.get("name"))
         if ev.kind == "menu_close":
             self._modal_open.discard(name)
+            self._modal_opened_at.pop(name, None)
             self._toggle_keys.pop(name, None)
             self._toggle_tried.discard(name)
         elif ev.kind == "menu" and not ev.data.get("modal"):
             self._modal_open.discard(name)
+            self._modal_opened_at.pop(name, None)
         elif ev.kind == "menu" and name not in self._modal_open:
             self._modal_open.add(name)
             now = time.monotonic()
+            self._modal_opened_at[name] = now
             keys = [k for t, k in self._key_ops if now - t <= float(self.cfg["toggle_key_sec"])]
             if keys:
                 self._toggle_keys[name] = keys[-1]
                 self._toggle_tried.discard(name)
 
     def _toggle_op(self, by: str) -> Op | None:
-        """いちばん上のボタンのないモーダルが、出る直前に押したキーで出ていれば、そのキーを押す操作。"""
+        """いちばん上のボタンのないモーダルが、出る直前に押したキーで出ていれば、そのキーを押す操作。
+
+        出る直前に押したキーがなければ、開いたあとに押したキー（Esc は抜ける操作に入っているので除く）。すでに開いていた
+        モーダルが、キーで切り替えた状態のまま残ることがある（シナリオを移るあいだの入力を止めるパネルが開いているうちに、
+        スペースの連打で UI を隠す機能が入り、同じパネルが閉じずに残った。出る直前のキーがないので、スペースをもう一度
+        押さず、Esc・右クリック・本文送りでは戻らないまま S-02 にして再起動した）。"""
         top = self.state.top_modal()
         if top is None or top.buttons:
             return None
         key = self._toggle_keys.get(top.name)
+        since = self._modal_opened_at.get(top.name)
+        if key is None and since is not None:
+            after = [k for t, k in self._key_ops if t >= since and k != "esc"]
+            key = after[-1] if after else None
         return Op("key", arg=key, by=by) if key is not None else None
 
     def _maybe_edge(self, timing: str) -> None:
