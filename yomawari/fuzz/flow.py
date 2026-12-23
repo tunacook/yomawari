@@ -498,7 +498,7 @@ class FlowTracker:
                 if f.start.by == "harness" and f.start.screen in no_start:
                     continue
                 if f.start.match(state, opened_by):
-                    ctx = (f.name, (state.line or {}).get("line_id") or state.scene or "")
+                    ctx = (f.name, state.question_at())
                     if (self.last_done is not None and self.last_done[0] == f.name
                             and (self.lines_after <= retry_lines or self._same_question(f, self.last_done[1], ctx[1]))
                             and not self._other_question(f, self.last_done[1], ctx[1])):
