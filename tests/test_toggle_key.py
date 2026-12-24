@@ -112,3 +112,18 @@ def test_key_pressed_after_the_modal_opened_is_pressed_again():
     s._key_ops.append((time.monotonic() - 10, "space"))
     _game(s, st, "menu", **_PANEL)
     assert s._toggle_op("escape") is None
+
+
+def test_recovery_counts_same_name_buttons_as_one():
+    # 一覧の項目（同じ名前のボタン 53 個）と、Esc・右クリック・本文送りを同じ重みで試したので、試した 8 回がすべて
+    # 項目で、閉じる操作を一度も試さずに再起動した。同じ名前のボタンはまとめて 1 つに数える
+    st, run, s, done = _session()
+    slots = [{"name": "Slot", "rect": [0.1 + 0.015 * i, 0.2, 0.11 + 0.015 * i, 0.3], "type": "button"}
+             for i in range(53)]
+    _game(s, st, "menu", name="ListUI", modal=True, buttons=slots)
+    s._recovery = {"rule": "S-06", "left": 8, "since": st.last_progress_t, "ops": [], "on_fail": lambda: None}
+    for _ in range(8):
+        asyncio.run(s._recover_step())
+    assert len(done) == 8
+    assert sum(1 for d in done if d.startswith("click ListUI/Slot")) <= 3
+    assert {"key esc", "right_click", "advance"} & set(done)
