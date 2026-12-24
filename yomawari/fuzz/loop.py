@@ -918,12 +918,17 @@ class FuzzSession:
             self.run.saved_t = time.monotonic()
             self.run.saved_wall = time.time()
             self.run.exit_unsaved = False
-            if self.run.save_first_until is not None:
-                self.run.save_first_until = None
-                if self.run.burst_pending is not None:
+            if self.run.save_first_until is not None and self.run.burst_pending is not None:
+                # 区間の前のセーブは、ゲームのオートセーブでは足りない。オートセーブのスロットは、区間の間・あとにゲームが
+                # 自動でセーブするたびに書き換わるので、区間の間に古いセーブをロードすると、話の戻ったところのセーブに
+                # なり、戻る先が残らない（区間の始まりとオートセーブが重なり、区間の間のロードで 1 章前に戻ったあと、
+                # 書き換わったオートセーブへ「戻り」、元のところへ届くまで 2 時間かかった）
+                if d.get("type") != "Auto":
+                    self.run.save_first_until = None
                     self._on_burst_saved(d.get("slot"))
-                else:
-                    self.run.notes.append(f"終了ボタンを試す前にセーブした（{d.get('slot')}、起動 #{self.launch}）")
+            elif self.run.save_first_until is not None:
+                self.run.save_first_until = None
+                self.run.notes.append(f"終了ボタンを試す前にセーブした（{d.get('slot')}、起動 #{self.launch}）")
         new = place is not None and self.run.experience.reach(place)
         if new:
             self._credit("progress")
