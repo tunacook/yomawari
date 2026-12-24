@@ -2677,3 +2677,46 @@ def test_screen_route_is_not_shortened_by_a_missed_first_step():
     assert e.screen_routes["AlbumUI"] == ["key esc", "MenuUI/ToAlbum"]
     e.screen_opened("AlbumUI", ["TitleUI/ToAlbum"])
     assert e.screen_routes["AlbumUI"] == ["TitleUI/ToAlbum"]
+
+
+def test_flow_pauses_on_a_screen_whose_pick_buttons_do_not_respond():
+    # 開示されていない（伏せ字の）項目ばかりの一覧で、開示済みの項目を選ぶ手順に沿い、反応しない項目を 3 分押し続けた。
+    # 閉じる操作を押さなかったので、S-06（どの操作にも反応しない）になった。続けて反応しなければ、その画面が閉じるまで
+    # 流れに沿わない
+    tracker = FlowTracker(_flows())
+    st = GameState()
+    _feed(st, "line", line_id="main/s1:5", text="どれ？")
+    _feed(st, "menu", name="AlbumUI", modal=True, buttons=LIST)
+    assert tracker.update(st, {}, 0, 10) is not None
+    for i in range(3):
+        tracker.pressed(f"AlbumUI/AlbumSlot (Clone)#{i}", "AlbumSlot (Clone)", False)
+    # 反応があれば数え直す。手順のボタンでないもの（選ばずに閉じる）は数えない
+    tracker.pressed("AlbumUI/AlbumSlot (Clone)#1", "AlbumSlot (Clone)", True)
+    tracker.pressed("AlbumUI/SelectButton", "SelectButton", False)
+    for i in range(3):
+        tracker.pressed(f"AlbumUI/AlbumSlot (Clone)#{i}", "AlbumSlot (Clone)", False)
+    assert not tracker.give_up_silent(4) and tracker.active is not None
+    tracker.pressed("AlbumUI/AlbumSlot (Clone)", "AlbumSlot (Clone)", False)
+    assert tracker.give_up_silent(4) and tracker.active is None
+    assert any("続けて 4 回押しても反応しなかった" in e and "`AlbumUI` が閉じるまで" in e for e in tracker.events)
+    # 同じ画面が開いているあいだは、流れを始め直さない
+    assert tracker.update(st, {}, 0, 10) is None and tracker.active is None
+    # 画面が閉じたら、次に開いたときにまた流れに沿う
+    _feed(st, "menu_close", name="AlbumUI")
+    assert tracker.update(st, {}, 0, 10) is None
+    _feed(st, "menu", name="AlbumUI", modal=True, buttons=LIST)
+    assert tracker.update(st, {}, 0, 10) is not None and tracker.silent_picks == 0
+
+
+def test_flow_silent_picks_is_applied_in_the_loop():
+    # ループは flow_silent_picks の回数で流れに沿うのをやめ、手順のボタンを優先しなくなる
+    s, st, run, _ = _session({"flow_silent_picks": 2})
+    _feed(st, "line", line_id="main/s1:5", text="どれ？")
+    _feed(st, "menu", name="AlbumUI", modal=True, buttons=LIST)
+    w = _weights(s, st)
+    assert w["click AlbumUI/AlbumSlot (Clone)"] > w["click AlbumUI/SelectButton"]
+    run.flow.pressed("AlbumUI/AlbumSlot (Clone)", "AlbumSlot (Clone)", False)
+    run.flow.pressed("AlbumUI/AlbumSlot (Clone)#1", "AlbumSlot (Clone)", False)
+    w = _weights(s, st)
+    assert run.flow.active is None and run.flow.paused_screen == "AlbumUI"
+    assert w["click AlbumUI/AlbumSlot (Clone)"] <= w["click AlbumUI/SelectButton"]
