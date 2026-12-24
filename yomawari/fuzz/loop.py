@@ -2562,7 +2562,8 @@ class FuzzSession:
             self.publish(Event("harness", "recover_failed", {"rule": r["rule"], "ops": r["ops"]}, self.launch))
             r["on_fail"]()
             return
-        # 押せるもの（ガードに従う）と、Esc・右クリック・本文送りを、同じ重みで順に試す
+        # 押せるもの（ガードに従う）と、Esc・右クリック・本文送りを、同じ重みで順に試す。同じ名前のボタン（一覧の項目）は
+        # まとめて 1 つに数える（53 個の項目と同じ重みにしたので、試した 8 回がすべて項目で、Esc を一度も押さずに再起動した）
         allow_exit = False
         cands = normal_candidates(self.state, self.run.guard, self.cfg["weights"], allow_exit, None, None)
         cands += [Op("key", arg="esc", by="recover"), Op("right_click", by="recover"), Op("advance", by="recover")]
@@ -2572,7 +2573,8 @@ class FuzzSession:
         seen: dict[str, Op] = {}
         for op in cands:
             if op.kind in ("click", "key", "right_click", "advance", "drag", "wheel_down", "wheel_up"):
-                seen.setdefault(op.label, dataclasses.replace(op, weight=1.0, novelty=True, group=None, by="recover", why=()))
+                group = op.label.split("#", 1)[0] if op.target is not None else None
+                seen.setdefault(op.label, dataclasses.replace(op, weight=1.0, novelty=True, group=group, by="recover", why=()))
         key = "recover:" + state_key(self.state)
         op = self.run.decider.choose(key, list(seen.values()))
         if op is None:
