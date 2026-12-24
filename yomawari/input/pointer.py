@@ -69,6 +69,7 @@ class Pointer:
         activate_wait: float = 0.3,
         fit_wait: float = 0.5,
         fit_tries: int = 3,
+        key_hold: float = 0.0,
     ) -> None:
         self.platform = platform
         self.driver = driver
@@ -77,6 +78,9 @@ class Pointer:
         self.activate_wait = activate_wait
         self.fit_wait = fit_wait  # タイトルバーをドラッグしたあと、ウィンドウを取り直すまで待つ秒数
         self.fit_tries = fit_tries  # 同じ大きさのウィンドウで、戻そうとする回数（OS が動かさないときに試し続けない）
+        # キーを押してから離すまでの秒数。0 なら押してすぐ離す。押して離すまでが 1 フレームに収まると、押されているかを
+        # フレームごとに見ているゲームの処理は押されたことに気づかない（Esc で画面を閉じる処理が、Esc を取りこぼした）
+        self.key_hold = key_hold
         self.fits: list[WindowFit] = []  # 戻そうとした記録。FuzzSession が取り出してイベントとハーネスの記録にする
         self._fit_size: tuple[float, float] | None = None
         self._fit_count = 0
@@ -270,4 +274,11 @@ class Pointer:
         self.ensure_front()
         for _ in range(times):
             self._check_screen()
-            self.driver.key(name)
+            if self.key_hold > 0:
+                self.driver.key_down(name)
+                try:
+                    time.sleep(self.key_hold)
+                finally:
+                    self.driver.key_up(name)
+            else:
+                self.driver.key(name)

@@ -542,7 +542,8 @@ class Harness:
         if self._fuzz is not None and self._driver is not None:
             pointer = Pointer(self.platform, self._driver, proc.pid, self.state,
                               fit_wait=float(self.fuzz_cfg["window_fit_wait_sec"]),
-                              fit_tries=int(self.fuzz_cfg["window_fit_tries"]))
+                              fit_tries=int(self.fuzz_cfg["window_fit_tries"]),
+                              key_hold=float(self.fuzz_cfg["key_hold_sec"]))
             self._session_fuzz = FuzzSession(self._fuzz, self.state, pointer, self._publish, launch, self._on_expect_exit,
                                              first=launch == self._first_launch)
             self._fuzz_task = asyncio.create_task(self._session_fuzz.loop(stop))
