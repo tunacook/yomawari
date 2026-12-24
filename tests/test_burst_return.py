@@ -174,3 +174,18 @@ def test_save_first_turns_pages_when_no_empty_slot_is_visible():
     w = {op.label: op.weight for op in s._apply_save_first(cands)}
     assert w["click SaveLoadUI/NextPageButton"] == CLICK
     assert w[f"click {_label(3)}"] == CLICK * FUZZ_DEFAULTS["save_first_factor"]
+
+
+def test_autosave_is_not_the_save_before_the_burst():
+    # 区間の始まりとゲームのオートセーブが重なり、それを区間の前のセーブとした。区間の間に古いセーブをロードすると、
+    # オートセーブは話の戻ったところで書き換わり、そこへ「戻って」元のところへ届くまで 2 時間かかった
+    s, st, run = _session(launch=1)
+    _with_burst(s, run)
+    run.resume_until = None
+    _game(s, st, "scene", name="main/s7")
+    assert run.burst_pending == "scene `main/s7`"
+    _game(s, st, "save", slot="GameAutoSave001", type="Auto", phase="start")
+    assert run.burst is None and run.burst_pending == "scene `main/s7`" and run.save_first_until is not None
+    # 自分でセーブしたら、区間を始める
+    _game(s, st, "save", slot="GameSave040", type="Normal", phase="start")
+    assert run.burst is not None and run.burst_pending is None and run.burst_anchor == run.saved_wall
