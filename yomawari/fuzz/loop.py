@@ -1392,6 +1392,8 @@ class FuzzSession:
         after = (tracker.active.name if tracker.active else None, tracker.index)
         if tracker.abandon(int(cfg["flow_exhausted_picks"])):
             step, after = None, (None, tracker.index)
+        if tracker.give_up_silent(int(cfg["flow_silent_picks"])):
+            step, after = None, (None, tracker.index)
         if step is not None and self._step_button_missing(step):
             tracker.no_button()
             step, after = None, (None, tracker.index)

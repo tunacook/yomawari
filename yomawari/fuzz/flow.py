@@ -386,6 +386,10 @@ class FlowTracker:
         self.timed_out: set[Ctx] = set()
         self.timeouts: Counter[Ctx] = Counter()
         self.blocked: Ctx | None = None  # 流れを始めようとしたが、時間切れの質問だったので始めなかった
+        # 選ぶ手順のボタンを続けて押して、反応がなかった回数（反応があった・手順が変わった・流れを始め直したら数え直す）
+        self.silent_picks = 0
+        # 選ぶ手順のボタンがどれも反応しなかったので、流れに沿うのをやめた画面。その画面が閉じるまで、どの流れも始めない
+        self.paused_screen: str | None = None
         self._charged_at: float | None = None
 
     @property
@@ -493,7 +497,11 @@ class FlowTracker:
 
         同じ質問・同じ選び方で、同じ手順に step_retries 回より多く入っても先の手順へ進めなければ、その質問をあきらめる
         （0 ならあきらめない）。no_start の画面では、ハーネスが開いた画面で始まる流れを始めない。"""
+        if self.paused_screen is not None and self.paused_screen not in front_screens(state):
+            self.paused_screen = None
         if self.active is None:
+            if self.paused_screen is not None:
+                return None
             for f in self.flows:
                 if f.start.by == "harness" and f.start.screen in no_start:
                     continue
@@ -518,6 +526,7 @@ class FlowTracker:
                     if ctx in self.abandoned:
                         continue  # 試し終えても進めず、あきらめた質問。流れに沿わず、ふだんの操作にする
                     self.active, self.index, self.idle_since = f, 0, None
+                    self.silent_picks = 0
                     self.stats[f.name].started += 1
                     self.ctx = ctx
                     self.path = []
@@ -566,6 +575,7 @@ class FlowTracker:
                     if later is not None:
                         i = later
                 if i != self.index:
+                    self.silent_picks = 0
                     if self._entry is not None and self._entry[1] == self.index and i > self.index:
                         self.step_entries.pop(self._entry, None)  # 前に入った手順から、先の手順へ進めた
                     self.index = i
@@ -688,6 +698,25 @@ class FlowTracker:
             "先に進めなかったので、この質問では流れに沿うのをやめた（開示の状態が変わるまで）"
         )
         self._break("試し終えた質問をあきらめた")
+        return True
+
+    def give_up_silent(self, limit: int) -> bool:
+        """選ぶ手順のボタンを続けて limit 回押して、どれも反応しなければ、その画面では流れに沿うのをやめる（その画面が
+        閉じるまで、どの流れも始めない）。やめたら True。limit が 0 以下ならやめない。
+
+        開示されていない（伏せ字の）項目ばかりの一覧で、開示済みの項目を選ぶ手順に沿い、反応しない項目を 3 分押し続けた。
+        閉じるボタンも Esc も押さなかったので、S-06（どの操作にも反応しない）になった。"""
+        flow, step = self.active, self.step
+        if limit <= 0 or flow is None or step is None or self.silent_picks < limit:
+            return False
+        screen = step.when.screen
+        self.events.append(
+            f"流れ「{flow.name}」の手順 {self.index + 1}（{step.note or step.when}）で、選ぶボタンを続けて {limit} 回押しても"
+            f"反応しなかったので、{'`' + screen + '` が閉じるまで' if screen else 'しばらく'}流れに沿うのをやめた"
+        )
+        self.paused_screen = screen
+        self.silent_picks = 0
+        self._break("選ぶボタンが反応しなかった")
         return True
 
     def no_button(self) -> None:
@@ -871,6 +900,9 @@ class FlowTracker:
                 text: str | None = None) -> None:
         """押した結果。手順のボタン（選択肢）で反応があれば、選んだものとして覚える。最後の手順なら、最後まで進めたとする。"""
         flow, step = self.active, self.step
+        if flow is not None and step is not None and step.picks and step.targets and choice_text is None and (
+                step.when.screen is None or label.startswith(step.when.screen + "/")) and step.presses(label, name, text):
+            self.silent_picks = 0 if responded else self.silent_picks + 1
         if flow is None or step is None or not responded:
             return
         if choice_text is None:
