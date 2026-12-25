@@ -601,6 +601,45 @@ def test_resume_search_only_turns_pages_in_order():
     assert w[f"click {_label(4)}"] == CLICK * BOOST and "click SaveLoadUI/Page02" in w
 
 
+ELEVEN = SLOTS + [{"name": f"Page{i:02d}", "rect": [0.1 + 0.06 * i, 0.9, 0.14 + 0.06 * i, 0.95]} for i in range(1, 12)]
+ELEVEN_TEXT = {f"SaveLoadUI/Page{i:02d}": f"{i:02d}" for i in range(1, 12)}
+
+
+def test_resume_search_goes_back_to_first_page_after_last_page():
+    # セーブの画面が 6 ページ目で開き、11 ページ目まで送ると、ページを送るボタンが消えた。そこでページ番号の 3 ページ目へ
+    # 飛んでから送り、区間の前のセーブのある 2 ページ目を見ないまま回数の上限になって、17 分前のセーブをロードした。
+    # 最後のページでは 1 ページ目に戻る
+    s, st, run = _session(launch=1)
+    run.saved_wall = time.mktime((2026, 11, 6, 22, 44, 9, 0, 0, -1))
+    nxt = {"name": "Next", "rect": [0.8, 0.5, 0.85, 0.55]}
+    prev = {"name": "Previous", "rect": [0.15, 0.5, 0.2, 0.55]}
+    page6 = {**ELEVEN_TEXT, **_page({_label(4): "50. 2026-11-06 22:00:47"})}
+    _show(st, "SaveLoadUI", ELEVEN + [prev, nxt], page6)
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Next": CLICK * BOOST}  # 送るボタンがあれば、今までどおり送る
+    last = {**ELEVEN_TEXT, **{_label(i): f"No.{i + 91:03d} Empty" for i in range(9)}}
+    _show(st, "SaveLoadUI", ELEVEN + [prev], last)
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Page01": CLICK * BOOST}
+    # 1 ページ目からは、また送るボタンで順にめくる
+    page1 = {**ELEVEN_TEXT, **_page({_label(2): "3. 2026-11-06 21:00:00"})}
+    _show(st, "SaveLoadUI", ELEVEN + [nxt], page1)
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Next": CLICK * BOOST}
+
+
+def test_first_page_button_is_not_a_slot():
+    # 空のスロットの文字が「No.01 Empty」や「1」と読めても、1 ページ目に戻るボタンではない
+    s, st, run = _session(launch=1)
+    run.saved_wall = time.mktime((2026, 11, 6, 22, 44, 9, 0, 0, -1))
+    last = {**ELEVEN_TEXT, **{_label(i): f"No.{i + 91:03d} Empty" for i in range(9)},
+            _label(0): "No.01 Empty", _label(1): "1"}
+    _show(st, "SaveLoadUI", ELEVEN, last)
+    run.resume_best = (_label(4), "5. 2026-11-06 22:00:47")  # 前のページで見たセーブがある
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Page01": CLICK * BOOST}
+    # 文字を読む前でも、名前で分かる
+    hints = load_save_hints(RULES)
+    _show(st, "SaveLoadUI", ELEVEN, {})
+    assert [t.label for t in st.targets() if hints.first_page(t)] == ["SaveLoadUI/Page01"]
+
+
 def test_next_page_without_response_counts_toward_page_limit():
     # 最後のページで送れないボタンを、時間切れまで押し続けない
     import asyncio

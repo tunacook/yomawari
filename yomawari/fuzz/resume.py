@@ -8,6 +8,7 @@
 - stamp: セーブ済みのスロットの文字（日時）。正規表現
 - resume: 続きから遊ぶボタン
 - next_page: ページを送るボタン
+- first_page: 1 ページ目に戻るボタン（最後のページでは、ページを送るボタンが消える）
 - save: セーブするボタン（終了ボタンを試す前にセーブする。DESIGN.md §9「終了を試す前にセーブする」）
 """
 
@@ -36,6 +37,9 @@ class SaveHints:
     save_name: list[str] = field(default_factory=list)
     # 日時と読めなくても、数字がこの数以上あればセーブ済みかもしれない（0 は見ない）
     stamp_digits: int = 0
+    # 1 ページ目に戻るボタン。文字は全体がこの語と同じもの（「01」が空のスロットの「No.01 Empty」に当たらないように）
+    first_text: list[str] = field(default_factory=list)
+    first_name: list[str] = field(default_factory=list)
 
     def saved(self, target: Target) -> bool:
         """セーブ済みのスロット（文字に日時がある）か。"""
@@ -62,6 +66,16 @@ class SaveHints:
     def next_page(self, target: Target) -> bool:
         """ページを送るボタンか。"""
         return target.kind == "button" and _hit(target, self.next_text, self.next_name)
+
+    def first_page(self, target: Target) -> bool:
+        """1 ページ目に戻るボタンか（セーブ済みのスロットは除く）。"""
+        if target.kind != "button" or self.saved(target) or self.garbled(target):
+            return False
+        text = (target.text or "").strip().lower()
+        if text and any(w.lower() == text for w in self.first_text):
+            return True
+        tokens = _name_tokens(target.name)
+        return any(_tokens_match(w, tokens) for w in self.first_name)
 
 
 def _hit(target: Target, texts: list[str], names: list[str]) -> bool:
@@ -162,4 +176,5 @@ def load_save_hints(path: Path) -> SaveHints:
         raise RuleError("rules.yaml の save_hints.stamp_digits は 0 以上の整数にしてください")
     return SaveHints(stamp, words("resume", "text"), words("resume", "name"),
                      words("next_page", "text"), words("next_page", "name"),
-                     words("save", "text"), words("save", "name"), digits)
+                     words("save", "text"), words("save", "name"), digits,
+                     words("first_page", "text"), words("first_page", "name"))
