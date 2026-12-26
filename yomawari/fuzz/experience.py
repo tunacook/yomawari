@@ -148,6 +148,8 @@ class Experience:
             doc["screens"] = {"routes": dict(sorted(self.screen_routes.items()))}
         if self.internal_saves:
             doc["internal_saves"] = sorted(self.internal_saves)
+        else:
+            doc.pop("internal_saves", None)  # 覚え直して空になった
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

@@ -274,6 +274,8 @@ class FuzzRun:
     saved_lines: dict[str, tuple[list[str], list[str]]] = field(default_factory=dict)
     # ロードで開き直し、ハーネスが開いた画面として引き継いだが、読みに行くもの（_reading_due）が残っていなかった画面。
     # ハーネスが開いた画面で始まる流れ（思い出を読む）は始めない（閉じるまで）
+    # このランで、セーブの画面からセーブ・ロードしたスロット。ゲームが自分でロードするセーブとして覚えない
+    screen_slots: set[str] = field(default_factory=set)
     restored_idle: set[str] = field(default_factory=set)
     # 並び（looks の並びのキー）→ 押しても反応しなかったボタンの明るさ。同じような明るさのボタンも押せないとみなす
     locked_look: dict[str, tuple[float, float]] = field(default_factory=dict)
@@ -651,7 +653,10 @@ class FuzzSession:
             return True
         name = op.target.menu if op.target is not None else None
         menu = self.state.menus.get(name) if name is not None else self.state.top_modal()
-        return menu is not None and any(hints.saved(b) for b in menu.buttons)
+        # 文字を読む前でも、セーブ済みと読めたことのあるスロットの並びがあれば、セーブの画面（開いたばかりのセーブの画面で
+        # Enter を連打してロードし、ゲームが自分でロードしたセーブとして覚えた）
+        return menu is not None and any(hints.saved(b) or _slot_stem(b.label) in self.run.slot_stems
+                                        for b in menu.buttons)
 
     def _from_save_screen(self) -> bool:
         """いま始まったロードは、セーブ済みのスロットが並んだ画面の上や続きから遊ぶボタンの操作から始まったか
@@ -663,13 +668,26 @@ class FuzzSession:
         """ロードが始まった。直前の操作も、progress_window_sec のうちの操作も、セーブ済みのスロットが並んだ画面の上や続きから
         遊ぶボタンでなければ、ゲームが自分でロードしたセーブ（セーブの画面のスロットに残らない）として覚える（ランをまたいで
         経験に残す）。スロットを押してからロードが始まるまで、暗転などで数秒かかることがあるので、直前の操作も見る。"""
-        if not slot or self._from_save_screen():
+        if not slot or self._from_save_screen() or str(slot) in self.run.screen_slots:
             return
         exp = self.run.experience
         if str(slot) not in exp.internal_saves:
             exp.internal_saves.add(str(slot))
             self.run.notes.append(f"セーブ `{slot}` は、セーブの画面で選ばずにゲームがロードしたので、セーブの画面に残らない"
                                   f"セーブとして覚えた。終了を試す前のセーブに数えない（起動 #{self.launch}）")
+
+    def _note_screen_slot(self, slot: str, kind: str) -> None:
+        """セーブの画面からセーブ・ロードしたスロットは、セーブの画面に残るセーブ。前にゲームが自分でロードするセーブとして
+        覚えていたら、覚え直す（区間の間に、開いたばかりのセーブの画面で Enter を連打してロードし、セーブ済みのスロットを
+        まだ読んでいなかったので、ゲームが自分でロードしたセーブとして覚えた。区間のあとに戻らず、63 分進めなかった。
+        覚えたセーブはランをまたいで残り、そのスロットへのセーブを終了を試す前のセーブにも数えなくなった）。"""
+        run = self.run
+        run.screen_slots.add(slot)
+        if slot in run.experience.internal_saves:
+            run.experience.internal_saves.discard(slot)
+            what = "セーブ" if kind == "save" else "ロード"
+            run.notes.append(f"セーブ `{slot}` は、セーブの画面から{what}したので、ゲームが自分でロードするセーブとして"
+                             f"覚えていたのを取り消した（起動 #{self.launch}）")
 
     def _note_side_entry(self, slot: str) -> None:
         """ゲームが自分でロードするセーブ（寄り道から本編に戻るためのもの）を作り始めた。progress_window_sec のうちに押した
@@ -908,6 +926,8 @@ class FuzzSession:
         if ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None:
             # 答えたあとにロードしたなら、また同じ質問に着いても、ゲームが外れと判定したのではない
             self.run.flow.rewound(f"セーブ（{d.get('slot')}）をロードした")
+        if ev.kind in ("save", "load") and d.get("phase") == "start" and d.get("slot") and self._from_save_screen():
+            self._note_screen_slot(str(d.get("slot")), ev.kind)
         if ev.kind == "save" and d.get("phase") == "start" and str(d.get("slot")) in self.run.experience.internal_saves:
             self._note_side_entry(str(d.get("slot")))
         if (ev.kind == "save" and d.get("phase") == "start" and self.run.flow.active is None
