@@ -460,6 +460,40 @@ def test_verify_does_not_use_ops_that_responded_on_the_same_screen_opened_by_the
     assert s._verify_candidates(cands(), s._response_key(key)) == []
 
 
+def test_screen_the_script_opens_behind_a_menu_is_not_opened_by_the_button():
+    # 右クリックのメニューの後ろで質問のコマンドが進み、オートのボタンでメニューを閉じたら質問の一覧が出た。オートのボタンで
+    # 開いた一覧とみなして、メニューから開いた一覧と分けず、そのとき反応した Esc で応答を確かめて S-01 にした
+    s, st, run, _ = _verify_session()
+
+    def feed(kind, **d):
+        e = Event("game", kind, d, 0)
+        st.feed(e)
+        s.on_event(e)
+
+    menu = {"name": "RMenu", "modal": True, "buttons": [
+        {"name": "ToList", "rect": [0.1, 0.1, 0.3, 0.2]}, {"name": "ToAuto", "rect": [0.1, 0.3, 0.3, 0.4]}]}
+    listing = {"name": "List", "modal": True, "buttons": [{"name": "Item", "rect": [0.5, 0.5, 0.7, 0.6]}]}
+    s.pointer.driver.click = lambda *a, **k: (feed("menu_close", name="RMenu"), feed("menu", **listing))
+
+    def press(name, script_behind):
+        for m in list(st.menus):
+            feed("menu_close", name=m)
+        s._sync_lists()  # 閉じた画面の開き方を忘れる
+        feed("menu", **menu)
+        if script_behind:
+            feed("command", name="stop", line_id="x:2.0")
+        target = next(t for t in st.targets() if t.name == name)
+        asyncio.run(s._normal(Op("click", target), "modal:RMenu", False))
+
+    press("ToList", False)  # メニューから一覧を開いた
+    assert run.opened_by["List"] == "RMenu/ToList"
+    press("ToAuto", True)  # 後ろでスクリプトが進んでいて、オートのボタンで一覧が開いたことはまだない
+    assert "List" not in run.opened_by
+    assert s._response_key("modal:List") == "modal:List（ゲームが開いた）"
+    press("ToList", True)  # 前にこのボタンで開いたことがあれば、後ろでスクリプトが進んでいても、このボタンで開いた
+    assert run.opened_by["List"] == "RMenu/ToList"
+
+
 def test_verify_skips_switches():
     # 押してロードに切り替えたタブ（トグル）を、応答確認でもう一度押した。すでにオンなので何も起きず、
     # ほかに前に反応した操作もなかったので S-01 としてゲームを止めた。押すと切り替わるもの（トグル、押すと設定の値だけが

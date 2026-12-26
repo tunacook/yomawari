@@ -303,6 +303,8 @@ class FuzzRun:
     # menu → それを開いた、ボタンでない操作（右クリック・キー）の label。設定・言語の画面の開き方をたどるのにだけ使う
     # （opened_by には入れない。ゲームの流れの by や一覧の寄り道では、ゲームが開いた画面のまま扱う）
     opened_via: dict[str, str] = field(default_factory=dict)
+    # (ボタン, 画面) → そのボタンを押して、その画面が開いた回数（後ろでスクリプトが進んでいなかったときだけ数える）
+    opens: Counter[tuple[str, str]] = field(default_factory=Counter)
     # セーブするボタン（save_hints.save）のある画面 → その画面を開いた操作の並び（_route）。終了を試す前にセーブしようと
     # するとき、セーブするボタンが見えていなければ、この開き方を先に押す
     save_routes: dict[str, list[str]] = field(default_factory=dict)
@@ -595,6 +597,7 @@ class FuzzSession:
         self._open_menus: set[str] = set()  # 開いている画面（menu・menu_close から）
         self._opener: tuple[float, str] | None = None  # 最後に押した、画面を開くことのある右クリック・キー (時刻, label)
         self._command_frame: Any = None  # 最後にゲームがコマンドを実行したフレーム（_track_opened_via）
+        self._command_t: float | None = None  # 最後にゲームがコマンドを実行した時刻（_script_behind）
         self._toggle_keys: dict[str, str] = {}  # モーダル → それが出る直前（toggle_key_sec 以内）に押したキー
         self._toggle_tried: set[str] = set()  # 抜けられないときに、出る直前に押したキーをもう一度押したモーダル
         self._modal_opened_at: dict[str, float] = {}  # 開いているモーダル → 開いた時刻（_toggle_op）
@@ -1089,6 +1092,7 @@ class FuzzSession:
         name = str(ev.data.get("name"))
         if ev.kind == "command":
             self._command_frame = ev.data.get("f")
+            self._command_t = time.monotonic()
             return
         if ev.kind == "menu_close":
             self._open_menus.discard(name)
@@ -3372,6 +3376,12 @@ class FuzzSession:
         return (seen >= int(self.cfg["disabled_look_min_seen"])
                 and self.run.look_faded[label] >= seen * float(self.cfg["disabled_look_min_share"]))
 
+    def _script_behind(self) -> bool:
+        """いちばん上のモーダルが開いてから、ゲームがスクリプトのコマンドを実行したか（画面の後ろで話が進んでいる）。"""
+        top = self.state.top_modal()
+        since = self._modal_opened_at.get(top.name) if top is not None else None
+        return since is not None and self._command_t is not None and self._command_t >= since
+
     def _response_key(self, key: str) -> str:
         """反応を数える状態（run.responsive・run.hits）。いちばん上の画面をゲームが開いたときは、ハーネスが開いた同じ
         画面と分ける。同じ画面でも、ゲームが開いたときはモードが違い、効く操作が違うことがある（メニューから開いた
@@ -3451,6 +3461,7 @@ class FuzzSession:
         line_before = (self.state.line, self.state.line_done)
         reading_before = self.state.top_modal() is None
         buttoned_before = self._buttoned_menus()
+        behind = self._script_behind()
         # 反応しないと見込んでいるボタンは、何も起きないことを確かめるだけなので、待つ時間を短くする
         quiet = op.target is not None and (op.target.label in self._quiet() or expected is not None)
         # Enter はフォーカスのあるボタンを押す。流れの手順には、そのボタンを押したとして渡す（一覧の思い出を Enter で
@@ -3577,6 +3588,14 @@ class FuzzSession:
             # 「要約を閉じるボタンで開いた寄り道」とみなした）
             for name in self.state.screens()[1] - screens_before[1]:
                 if name in self.state.menus and name not in menus_before:
+                    if behind and not self.run.opens[(op.target.label, name)]:
+                        # 押す前から、開いていた画面の後ろでスクリプトが進んでいた。そのボタンでこの画面が開いたことが
+                        # まだなければ、スクリプトが開いた画面とする（右クリックのメニューの後ろで質問のコマンドが進み、
+                        # オートのボタンでメニューを閉じたら質問の一覧が出た。オートのボタンで開いた一覧とみなして、
+                        # メニューから開いた一覧と分けず、そのとき反応した Esc で応答を確かめて S-01 にした）
+                        continue
+                    if not behind:
+                        self.run.opens[(op.target.label, name)] += 1
                     self.run.opened_by[name] = op.target.label
                     self.run.restored_idle.discard(name)
                     self.run.opened_press[name] = press
