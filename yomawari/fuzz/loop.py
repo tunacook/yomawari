@@ -366,6 +366,8 @@ class FuzzRun:
     volume_hold: VolumeHold = field(default_factory=VolumeHold)
     # 画面の文字を読む（fuzz/reading.py）
     read_done: set[str] = field(default_factory=set)  # 画面から文字を読んだボタン（見た目が変わったら読み直す）
+    # 画面 → この時刻（monotonic）まではその画面のスロットの文字を読まない（ページを替えた直後は前のページの絵が残る）
+    slot_reread_at: dict[str, float] = field(default_factory=dict)
     read_look: dict[str, tuple[float, float]] = field(default_factory=dict)  # 読んだときのボタンの明るさ
     read_off: bool = False  # この OS では読めない
     read_noted: bool = False
@@ -1214,6 +1216,8 @@ class FuzzSession:
             return
         if now - self._sig_t < float(self.cfg["settle_sec"]):
             return
+        if any(t > now and m in self.state.menus for m, t in self.run.slot_reread_at.items()):
+            return  # ページを替えたスロットの文字を読み直すまで待つ（_forget_slot_texts）。待つあいだにほかのボタンを押さない
         if sig != self._looked:
             self._looked = sig
             await self._look()
@@ -3275,6 +3279,21 @@ class FuzzSession:
                                self.launch))
         return changed
 
+    def _forget_slot_texts(self, menu: str) -> None:
+        """スロットの並ぶ画面で、スロットでないボタン（ページ・タブ）を押した。スロットの文字は入れ替わったかもしれないので
+        捨て、slot_reread_sec たってから読み直す。読み直すまでは、文字を読む前のスロットと同じに扱う（セーブ済みかもしれない
+        ので押さない）。ページのボタンを押して 0.3 秒で反応ありとしたとき、スロットの絵はまだ前のページのままで、
+        見た目が変わらないので読み直さず、前のページの「Empty」が残った。空とみなして押し、2 時間前のセーブを
+        ロードして、103 分新しいところへ進めなかった。"""
+        run = self.run
+        labels = {t.label for t in self.state.targets() if t.menu == menu and _slot_stem(t.label) in run.slot_stems}
+        if not labels:
+            return
+        self.state.forget_read_text(labels)
+        run.read_done -= labels
+        run.slot_reread_at[menu] = time.monotonic() + float(self.cfg["slot_reread_sec"])
+        self._looked = None  # 待ったあと、画面を撮って読み直す
+
     def _refresh_stale_rows(self, texts: dict[str, str], boxes: Any) -> dict[str, str]:
         """読めた文字が前の文字からはっきり変わった並び（番号だけ違う名前のボタン。ページを替えたスロットなど）では、
         この回に読まなかったボタンも同じ画像から読み直し、texts に足して返す。画像から読めなかったボタンは前の文字を
@@ -3334,7 +3353,10 @@ class FuzzSession:
             old = run.read_look.get(label)
             if old is not None and not alike(v, old, ratio, gap):
                 run.read_done.discard(label)  # 見た目が変わった（開示された・中身が入れ替わった）ので読み直す
-        todo = unread(self.state.targets(), run.read_done)
+        mono = time.monotonic()
+        run.slot_reread_at = {m: t for m, t in run.slot_reread_at.items() if t > mono and m in self.state.menus}
+        todo = [t for t in unread(self.state.targets(), run.read_done)
+                if not (t.menu in run.slot_reread_at and _slot_stem(t.label) in run.slot_stems)]
         if not todo:
             return
         read = getattr(self.pointer.platform, "read_text", None)
@@ -3608,6 +3630,8 @@ class FuzzSession:
             for name in self.state.screens()[1] - screens_before[1]:
                 if name in self.state.menus and name not in menus_before:
                     self.run.opened_via[name] = op.label
+        if op.target is not None and op.target.kind == "button" and _slot_stem(op.target.label) not in self.run.slot_stems:
+            self._forget_slot_texts(op.target.menu)
         if op.group == "search":
             for menu in self._blind.get(op.label, []):
                 self.run.blind_tries[menu] += 1
