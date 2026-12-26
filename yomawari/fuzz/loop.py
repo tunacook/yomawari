@@ -2259,6 +2259,15 @@ class FuzzSession:
         paging = not saved and bool(stuck_rows(self.state, empty))
         self._note_best(saved)
         has_next = any(hints.next_page(t) for t in targets)
+        # 最後のページでは、ページを送るボタンが消える。人は 1 ページ目に戻って、めくり直す（最後のページのあと、ほかの
+        # ページ番号へ飛んでからめくり、区間の前のセーブのある 2 ページ目を見ないまま、17 分前のセーブをロードした）
+        # 同じ名前が並ぶボタン（スロット）は、文字が「1」と読めても 1 ページ目に戻るボタンではない
+        repeated = {n for n, c in Counter(t.name for t in targets).items() if c > 1}
+
+        def turn(t: Target) -> bool:
+            return hints.next_page(t) if has_next else (t.name not in repeated and hints.first_page(t))
+
+        can_turn = any(turn(t) for t in targets)
         limit = int(self.cfg["resume_page_limit"])
         if run.resume_settled is None and run.resume_best is not None and run.resume_pages >= limit:
             # ページを送り尽くしても自分のセーブが見つからない。いま見えているページのものより、探すあいだに見た
@@ -2268,12 +2277,12 @@ class FuzzSession:
             label, text = run.resume_best
             if any(t.label == label and stamp_key(t.text) == stamp_key(text) for t in saved):
                 newest, paging = {label}, False
-            elif has_next and run.resume_pages < run.resume_settled + limit:
+            elif can_turn and run.resume_pages < run.resume_settled + limit:
                 # 見えていなければ、ページを送ってそのセーブのあるページまで戻る。もう resume_page_limit 回送っても
                 # 見えなければ、見えているいちばん新しいセーブでよいとする
                 newest, paging = set(), True
-        # 次のページがなければ探せないので、見えているものでよいとする
-        elif saved and has_next and self._older_than_own_save(newest, {t.label: t.text for t in saved},
+        # 次のページも 1 ページ目に戻るボタンもなければ探せないので、見えているものでよいとする
+        elif saved and can_turn and self._older_than_own_save(newest, {t.label: t.text for t in saved},
                                                               run.return_wall if returning else run.saved_wall):
             # 見えているセーブは、どれもこのランで最後にセーブしたときより古い。人は自分がどこにセーブしたかを覚えていて、
             # ほかのページを探す（22:44 に 16 番へセーブしたのに、起動し直したあと 1 ページ目の
@@ -2290,7 +2299,7 @@ class FuzzSession:
             # （11 ページのうち、自分のセーブのある 2 ページ目だけ一度も開かないまま 180 秒たった）
             nexts = [op for op in cands
                      if op.kind == "click" and op.target is not None and op.target.kind == "button"
-                     and hints.next_page(op.target)]
+                     and turn(op.target)]
             if nexts:
                 cands = nexts
         # いちばん新しいセーブ以外は押さない。一覧の探索（list）の重みで古いセーブを選ぶと、何章も戻る
@@ -2307,7 +2316,7 @@ class FuzzSession:
             t = op.target
             f = 1.0
             if t is not None and t.kind == "button":
-                if t.label in newest or hints.resume(t) or (paging and hints.next_page(t)):
+                if t.label in newest or hints.resume(t) or (paging and turn(t)):
                     f = boost
                 elif run.guard.book.role_of(t) == "new_game":
                     f = low
@@ -3545,8 +3554,10 @@ class FuzzSession:
             self._note_silent(op.target, responded)
             if responded:
                 self.run.flow.seen(op.target.label, op.target.name, op.target.text)
-            if self.run.resume_until is not None and self.run.save_hints.next_page(op.target):
-                # 送れなかった押下も 1 回と数える（最後のページで送れないボタンを、時間切れまで押し続けないように）
+            if self.run.resume_until is not None and (self.run.save_hints.next_page(op.target)
+                                                      or self.run.save_hints.first_page(op.target)):
+                # 送れなかった押下も 1 回と数える（最後のページで送れないボタンを、時間切れまで押し続けないように）。
+                # 1 ページ目に戻る押下も 1 回と数える
                 self.run.resume_pages += 1
             if responded:
                 self.run.miss_streak.pop(op.target.label, None)
