@@ -274,6 +274,8 @@ class FuzzRun:
     saved_lines: dict[str, tuple[list[str], list[str]]] = field(default_factory=dict)
     # ロードで開き直し、ハーネスが開いた画面として引き継いだが、読みに行くもの（_reading_due）が残っていなかった画面。
     # ハーネスが開いた画面で始まる流れ（思い出を読む）は始めない（閉じるまで）
+    # このランで、セーブの画面からセーブ・ロードしたスロット。ゲームが自分でロードするセーブとして覚えない
+    screen_slots: set[str] = field(default_factory=set)
     restored_idle: set[str] = field(default_factory=set)
     # 並び（looks の並びのキー）→ 押しても反応しなかったボタンの明るさ。同じような明るさのボタンも押せないとみなす
     locked_look: dict[str, tuple[float, float]] = field(default_factory=dict)
@@ -301,6 +303,8 @@ class FuzzRun:
     # menu → それを開いた、ボタンでない操作（右クリック・キー）の label。設定・言語の画面の開き方をたどるのにだけ使う
     # （opened_by には入れない。ゲームの流れの by や一覧の寄り道では、ゲームが開いた画面のまま扱う）
     opened_via: dict[str, str] = field(default_factory=dict)
+    # (ボタン, 画面) → そのボタンを押して、その画面が開いた回数（後ろでスクリプトが進んでいなかったときだけ数える）
+    opens: Counter[tuple[str, str]] = field(default_factory=Counter)
     # セーブするボタン（save_hints.save）のある画面 → その画面を開いた操作の並び（_route）。終了を試す前にセーブしようと
     # するとき、セーブするボタンが見えていなければ、この開き方を先に押す
     save_routes: dict[str, list[str]] = field(default_factory=dict)
@@ -595,6 +599,7 @@ class FuzzSession:
         self._open_menus: set[str] = set()  # 開いている画面（menu・menu_close から）
         self._opener: tuple[float, str] | None = None  # 最後に押した、画面を開くことのある右クリック・キー (時刻, label)
         self._command_frame: Any = None  # 最後にゲームがコマンドを実行したフレーム（_track_opened_via）
+        self._command_t: float | None = None  # 最後にゲームがコマンドを実行した時刻（_script_behind）
         self._toggle_keys: dict[str, str] = {}  # モーダル → それが出る直前（toggle_key_sec 以内）に押したキー
         self._toggle_tried: set[str] = set()  # 抜けられないときに、出る直前に押したキーをもう一度押したモーダル
         self._modal_opened_at: dict[str, float] = {}  # 開いているモーダル → 開いた時刻（_toggle_op）
@@ -653,7 +658,10 @@ class FuzzSession:
             return True
         name = op.target.menu if op.target is not None else None
         menu = self.state.menus.get(name) if name is not None else self.state.top_modal()
-        return menu is not None and any(hints.saved(b) for b in menu.buttons)
+        # 文字を読む前でも、セーブ済みと読めたことのあるスロットの並びがあれば、セーブの画面（開いたばかりのセーブの画面で
+        # Enter を連打してロードし、ゲームが自分でロードしたセーブとして覚えた）
+        return menu is not None and any(hints.saved(b) or _slot_stem(b.label) in self.run.slot_stems
+                                        for b in menu.buttons)
 
     def _from_save_screen(self) -> bool:
         """いま始まったロードは、セーブ済みのスロットが並んだ画面の上や続きから遊ぶボタンの操作から始まったか
@@ -665,13 +673,26 @@ class FuzzSession:
         """ロードが始まった。直前の操作も、progress_window_sec のうちの操作も、セーブ済みのスロットが並んだ画面の上や続きから
         遊ぶボタンでなければ、ゲームが自分でロードしたセーブ（セーブの画面のスロットに残らない）として覚える（ランをまたいで
         経験に残す）。スロットを押してからロードが始まるまで、暗転などで数秒かかることがあるので、直前の操作も見る。"""
-        if not slot or self._from_save_screen():
+        if not slot or self._from_save_screen() or str(slot) in self.run.screen_slots:
             return
         exp = self.run.experience
         if str(slot) not in exp.internal_saves:
             exp.internal_saves.add(str(slot))
             self.run.notes.append(f"セーブ `{slot}` は、セーブの画面で選ばずにゲームがロードしたので、セーブの画面に残らない"
                                   f"セーブとして覚えた。終了を試す前のセーブに数えない（起動 #{self.launch}）")
+
+    def _note_screen_slot(self, slot: str, kind: str) -> None:
+        """セーブの画面からセーブ・ロードしたスロットは、セーブの画面に残るセーブ。前にゲームが自分でロードするセーブとして
+        覚えていたら、覚え直す（区間の間に、開いたばかりのセーブの画面で Enter を連打してロードし、セーブ済みのスロットを
+        まだ読んでいなかったので、ゲームが自分でロードしたセーブとして覚えた。区間のあとに戻らず、63 分進めなかった。
+        覚えたセーブはランをまたいで残り、そのスロットへのセーブを終了を試す前のセーブにも数えなくなった）。"""
+        run = self.run
+        run.screen_slots.add(slot)
+        if slot in run.experience.internal_saves:
+            run.experience.internal_saves.discard(slot)
+            what = "セーブ" if kind == "save" else "ロード"
+            run.notes.append(f"セーブ `{slot}` は、セーブの画面から{what}したので、ゲームが自分でロードするセーブとして"
+                             f"覚えていたのを取り消した（起動 #{self.launch}）")
 
     def _note_side_entry(self, slot: str) -> None:
         """ゲームが自分でロードするセーブ（寄り道から本編に戻るためのもの）を作り始めた。progress_window_sec のうちに押した
@@ -910,6 +931,8 @@ class FuzzSession:
         if ev.kind == "load" and d.get("phase") == "start" and self.run.flow.active is None:
             # 答えたあとにロードしたなら、また同じ質問に着いても、ゲームが外れと判定したのではない
             self.run.flow.rewound(f"セーブ（{d.get('slot')}）をロードした")
+        if ev.kind in ("save", "load") and d.get("phase") == "start" and d.get("slot") and self._from_save_screen():
+            self._note_screen_slot(str(d.get("slot")), ev.kind)
         if ev.kind == "save" and d.get("phase") == "start" and str(d.get("slot")) in self.run.experience.internal_saves:
             self._note_side_entry(str(d.get("slot")))
         if (ev.kind == "save" and d.get("phase") == "start" and self.run.flow.active is None
@@ -1071,6 +1094,7 @@ class FuzzSession:
         name = str(ev.data.get("name"))
         if ev.kind == "command":
             self._command_frame = ev.data.get("f")
+            self._command_t = time.monotonic()
             return
         if ev.kind == "menu_close":
             self._open_menus.discard(name)
@@ -2243,6 +2267,15 @@ class FuzzSession:
         paging = not saved and bool(stuck_rows(self.state, empty))
         self._note_best(saved)
         has_next = any(hints.next_page(t) for t in targets)
+        # 最後のページでは、ページを送るボタンが消える。人は 1 ページ目に戻って、めくり直す（最後のページのあと、ほかの
+        # ページ番号へ飛んでからめくり、区間の前のセーブのある 2 ページ目を見ないまま、17 分前のセーブをロードした）
+        # 同じ名前が並ぶボタン（スロット）は、文字が「1」と読めても 1 ページ目に戻るボタンではない
+        repeated = {n for n, c in Counter(t.name for t in targets).items() if c > 1}
+
+        def turn(t: Target) -> bool:
+            return hints.next_page(t) if has_next else (t.name not in repeated and hints.first_page(t))
+
+        can_turn = any(turn(t) for t in targets)
         limit = int(self.cfg["resume_page_limit"])
         if run.resume_settled is None and run.resume_best is not None and run.resume_pages >= limit:
             # ページを送り尽くしても自分のセーブが見つからない。いま見えているページのものより、探すあいだに見た
@@ -2252,12 +2285,12 @@ class FuzzSession:
             label, text = run.resume_best
             if any(t.label == label and stamp_key(t.text) == stamp_key(text) for t in saved):
                 newest, paging = {label}, False
-            elif has_next and run.resume_pages < run.resume_settled + limit:
+            elif can_turn and run.resume_pages < run.resume_settled + limit:
                 # 見えていなければ、ページを送ってそのセーブのあるページまで戻る。もう resume_page_limit 回送っても
                 # 見えなければ、見えているいちばん新しいセーブでよいとする
                 newest, paging = set(), True
-        # 次のページがなければ探せないので、見えているものでよいとする
-        elif saved and has_next and self._older_than_own_save(newest, {t.label: t.text for t in saved},
+        # 次のページも 1 ページ目に戻るボタンもなければ探せないので、見えているものでよいとする
+        elif saved and can_turn and self._older_than_own_save(newest, {t.label: t.text for t in saved},
                                                               run.return_wall if returning else run.saved_wall):
             # 見えているセーブは、どれもこのランで最後にセーブしたときより古い。人は自分がどこにセーブしたかを覚えていて、
             # ほかのページを探す（22:44 に 16 番へセーブしたのに、起動し直したあと 1 ページ目の
@@ -2274,7 +2307,7 @@ class FuzzSession:
             # （11 ページのうち、自分のセーブのある 2 ページ目だけ一度も開かないまま 180 秒たった）
             nexts = [op for op in cands
                      if op.kind == "click" and op.target is not None and op.target.kind == "button"
-                     and hints.next_page(op.target)]
+                     and turn(op.target)]
             if nexts:
                 cands = nexts
         # いちばん新しいセーブ以外は押さない。一覧の探索（list）の重みで古いセーブを選ぶと、何章も戻る
@@ -2291,7 +2324,7 @@ class FuzzSession:
             t = op.target
             f = 1.0
             if t is not None and t.kind == "button":
-                if t.label in newest or hints.resume(t) or (paging and hints.next_page(t)):
+                if t.label in newest or hints.resume(t) or (paging and turn(t)):
                     f = boost
                 elif run.guard.book.role_of(t) == "new_game":
                     f = low
@@ -3365,6 +3398,12 @@ class FuzzSession:
         return (seen >= int(self.cfg["disabled_look_min_seen"])
                 and self.run.look_faded[label] >= seen * float(self.cfg["disabled_look_min_share"]))
 
+    def _script_behind(self) -> bool:
+        """いちばん上のモーダルが開いてから、ゲームがスクリプトのコマンドを実行したか（画面の後ろで話が進んでいる）。"""
+        top = self.state.top_modal()
+        since = self._modal_opened_at.get(top.name) if top is not None else None
+        return since is not None and self._command_t is not None and self._command_t >= since
+
     def _response_key(self, key: str) -> str:
         """反応を数える状態（run.responsive・run.hits）。いちばん上の画面をゲームが開いたときは、ハーネスが開いた同じ
         画面と分ける。同じ画面でも、ゲームが開いたときはモードが違い、効く操作が違うことがある（メニューから開いた
@@ -3444,6 +3483,7 @@ class FuzzSession:
         line_before = (self.state.line, self.state.line_done)
         reading_before = self.state.top_modal() is None
         buttoned_before = self._buttoned_menus()
+        behind = self._script_behind()
         # 反応しないと見込んでいるボタンは、何も起きないことを確かめるだけなので、待つ時間を短くする
         quiet = op.target is not None and (op.target.label in self._quiet() or expected is not None)
         # Enter はフォーカスのあるボタンを押す。流れの手順には、そのボタンを押したとして渡す（一覧の思い出を Enter で
@@ -3547,8 +3587,10 @@ class FuzzSession:
             self._note_silent(op.target, responded)
             if responded:
                 self.run.flow.seen(op.target.label, op.target.name, op.target.text)
-            if self.run.resume_until is not None and self.run.save_hints.next_page(op.target):
-                # 送れなかった押下も 1 回と数える（最後のページで送れないボタンを、時間切れまで押し続けないように）
+            if self.run.resume_until is not None and (self.run.save_hints.next_page(op.target)
+                                                      or self.run.save_hints.first_page(op.target)):
+                # 送れなかった押下も 1 回と数える（最後のページで送れないボタンを、時間切れまで押し続けないように）。
+                # 1 ページ目に戻る押下も 1 回と数える
                 self.run.resume_pages += 1
             if responded:
                 self.run.miss_streak.pop(op.target.label, None)
@@ -3568,6 +3610,14 @@ class FuzzSession:
             # 「要約を閉じるボタンで開いた寄り道」とみなした）
             for name in self.state.screens()[1] - screens_before[1]:
                 if name in self.state.menus and name not in menus_before:
+                    if behind and not self.run.opens[(op.target.label, name)]:
+                        # 押す前から、開いていた画面の後ろでスクリプトが進んでいた。そのボタンでこの画面が開いたことが
+                        # まだなければ、スクリプトが開いた画面とする（右クリックのメニューの後ろで質問のコマンドが進み、
+                        # オートのボタンでメニューを閉じたら質問の一覧が出た。オートのボタンで開いた一覧とみなして、
+                        # メニューから開いた一覧と分けず、そのとき反応した Esc で応答を確かめて S-01 にした）
+                        continue
+                    if not behind:
+                        self.run.opens[(op.target.label, name)] += 1
                     self.run.opened_by[name] = op.target.label
                     self.run.restored_idle.discard(name)
                     self.run.opened_press[name] = press

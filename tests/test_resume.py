@@ -368,6 +368,35 @@ def test_load_chosen_on_the_save_screen_is_not_internal():
     assert run.experience.internal_saves == set()
 
 
+def test_unread_save_screen_load_is_not_internal_and_screen_saves_undo_it(tmp_path):
+    # 区間の間に、開いたばかりのセーブの画面で Enter を連打してロードした。スロットの文字をまだ読んでいなかったので、
+    # ゲームが自分でロードしたセーブとして覚え、区間のあとに戻らず 63 分進めなかった。覚えたセーブはランをまたいで残った
+    from yomawari.fuzz.experience import Experience
+    path = tmp_path / "game.json"
+    s, st, run = _session(launch=0)
+    run.experience = Experience(path)
+    _show(st, "SaveLoadUI", LOAD, _page({_label(1): "2. 2026-11-06 10:01:00"}))
+    _weights(s, st, 0.0)  # セーブ済みのスロットの並びを見た
+    _show(st, "SaveLoadUI", LOAD, {})  # 開き直したばかりで、まだ読んでいない
+    assert s._on_save_screen(Op("key", arg="enter"))
+    # 前のランで間違えて覚えたセーブは、セーブの画面からセーブ・ロードしたら取り消す
+    run.experience.internal_saves |= {"GameSave057", "GameSave003", "ReturnPoint"}
+    s._save_screen_at, s._save_screen_last = time.monotonic(), True
+    s.on_event(Event("game", "save", {"slot": "GameSave057", "phase": "start"}, 0))
+    s.on_event(Event("game", "load", {"slot": "GameSave003", "phase": "start"}, 0))
+    assert run.experience.internal_saves == {"ReturnPoint"}
+    assert any("`GameSave057`" in n and "取り消した" in n for n in run.notes)
+    # このランでセーブの画面から扱ったスロットは、あとで画面の外からロードが始まっても覚えない
+    s._save_screen_at, s._save_screen_last = None, False
+    s.on_event(Event("game", "load", {"slot": "GameSave057", "phase": "start"}, 0))
+    assert "GameSave057" not in run.experience.internal_saves
+    run.experience.save()
+    assert Experience(path).internal_saves == {"ReturnPoint"}
+    run.experience.internal_saves.clear()
+    run.experience.save()
+    assert "internal_saves" not in path.read_text(encoding="utf-8")  # 空になったら消す
+
+
 def test_save_first_does_not_count_time_inside_flow():
     # 流れの外にいた一瞬にセーブしようとし始め、そのあとずっと流れの途中だった。流れの操作が先に
     # 選ばれて一度もセーブしないまま時間切れになり、流れの途中で終了を試して、約 2 時間前のセーブに戻った
@@ -641,6 +670,45 @@ def test_page_press_forgets_slot_texts_until_reread():
     run.slot_reread_at["SaveLoadUI"] = time.monotonic() - 1
     asyncio.run(s._step())
     assert taken
+
+
+ELEVEN = SLOTS + [{"name": f"Page{i:02d}", "rect": [0.1 + 0.06 * i, 0.9, 0.14 + 0.06 * i, 0.95]} for i in range(1, 12)]
+ELEVEN_TEXT = {f"SaveLoadUI/Page{i:02d}": f"{i:02d}" for i in range(1, 12)}
+
+
+def test_resume_search_goes_back_to_first_page_after_last_page():
+    # セーブの画面が 6 ページ目で開き、11 ページ目まで送ると、ページを送るボタンが消えた。そこでページ番号の 3 ページ目へ
+    # 飛んでから送り、区間の前のセーブのある 2 ページ目を見ないまま回数の上限になって、17 分前のセーブをロードした。
+    # 最後のページでは 1 ページ目に戻る
+    s, st, run = _session(launch=1)
+    run.saved_wall = time.mktime((2026, 11, 6, 22, 44, 9, 0, 0, -1))
+    nxt = {"name": "Next", "rect": [0.8, 0.5, 0.85, 0.55]}
+    prev = {"name": "Previous", "rect": [0.15, 0.5, 0.2, 0.55]}
+    page6 = {**ELEVEN_TEXT, **_page({_label(4): "50. 2026-11-06 22:00:47"})}
+    _show(st, "SaveLoadUI", ELEVEN + [prev, nxt], page6)
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Next": CLICK * BOOST}  # 送るボタンがあれば、今までどおり送る
+    last = {**ELEVEN_TEXT, **{_label(i): f"No.{i + 91:03d} Empty" for i in range(9)}}
+    _show(st, "SaveLoadUI", ELEVEN + [prev], last)
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Page01": CLICK * BOOST}
+    # 1 ページ目からは、また送るボタンで順にめくる
+    page1 = {**ELEVEN_TEXT, **_page({_label(2): "3. 2026-11-06 21:00:00"})}
+    _show(st, "SaveLoadUI", ELEVEN + [nxt], page1)
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Next": CLICK * BOOST}
+
+
+def test_first_page_button_is_not_a_slot():
+    # 空のスロットの文字が「No.01 Empty」や「1」と読めても、1 ページ目に戻るボタンではない
+    s, st, run = _session(launch=1)
+    run.saved_wall = time.mktime((2026, 11, 6, 22, 44, 9, 0, 0, -1))
+    last = {**ELEVEN_TEXT, **{_label(i): f"No.{i + 91:03d} Empty" for i in range(9)},
+            _label(0): "No.01 Empty", _label(1): "1"}
+    _show(st, "SaveLoadUI", ELEVEN, last)
+    run.resume_best = (_label(4), "5. 2026-11-06 22:00:47")  # 前のページで見たセーブがある
+    assert _weights(s, st, 0.0) == {"click SaveLoadUI/Page01": CLICK * BOOST}
+    # 文字を読む前でも、名前で分かる
+    hints = load_save_hints(RULES)
+    _show(st, "SaveLoadUI", ELEVEN, {})
+    assert [t.label for t in st.targets() if hints.first_page(t)] == ["SaveLoadUI/Page01"]
 
 
 def test_next_page_without_response_counts_toward_page_limit():
