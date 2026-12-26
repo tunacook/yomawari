@@ -601,6 +601,48 @@ def test_resume_search_only_turns_pages_in_order():
     assert w[f"click {_label(4)}"] == CLICK * BOOST and "click SaveLoadUI/Page02" in w
 
 
+def test_page_press_forgets_slot_texts_until_reread():
+    # ページのボタンを押して 0.3 秒で反応ありとしたとき、スロットの絵はまだ前のページのままで、読み直さなかった。
+    # 前のページの「Empty」が残ったスロットを空とみなして押し、2 時間前のセーブをロードして 103 分進めなかった
+    import asyncio
+
+    from .test_looks import CFG, _Mouse
+    s, st, run = _session(launch=0)
+    run.cfg.update({**CFG, "read_text": False})
+    windows = FakeWindows(WindowInfo(1, ScreenRect(0, 0, 1000, 500), True), front=1)
+    s.pointer = Pointer(windows, _Mouse(), 1, st, activate_wait=0)
+    s.pointer.driver.click = lambda *a, **k: None
+    st.feed(Event("game", "resolution", {"w": 2000, "h": 1000}, 0))
+    _show(st, "SaveLoadUI", PAGED, _page({_label(4): "5. 2026-11-06 22:00:47"}))
+    _weights(s, st, 0.0)  # セーブ済みのスロットを見た（スロットの並びと分かる）
+    empty = {_label(i): f"No.{i + 73:03d} Empty" for i in range(9)}
+    _show(st, "SaveLoadUI", PAGED, empty)
+    assert f"click {_label(0)}" in _weights(s, st, 0.0)  # 空のスロットは押せる
+    page1 = next(t for t in st.targets() if t.name == "Page01")
+    asyncio.run(s._normal(Op("click", page1), "modal:SaveLoadUI", False))
+    # 前のページの文字は捨て、読み直すまで押さない
+    assert not any(st.read_text.get(_label(i)) for i in range(9))
+    w = _weights(s, st, 0.0)
+    assert not any(f"click {_label(i)}" in w for i in range(9))
+    assert run.slot_reread_at["SaveLoadUI"] > time.monotonic()
+    # 読み直すまでは、ほかのボタンも押さずに待つ
+    st.feed(Event("game", "boot", {"version": "t"}, 0))
+    assert s._ready()
+    s._sig, s._sig_t = st.signature(), 0.0
+    taken = []
+
+    async def look():
+        taken.append(1)
+
+    s._look = look
+    asyncio.run(s._step())
+    assert not taken
+    # 待ったあとは、画面を撮って読み直す
+    run.slot_reread_at["SaveLoadUI"] = time.monotonic() - 1
+    asyncio.run(s._step())
+    assert taken
+
+
 def test_next_page_without_response_counts_toward_page_limit():
     # 最後のページで送れないボタンを、時間切れまで押し続けない
     import asyncio
