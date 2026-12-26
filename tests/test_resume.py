@@ -368,6 +368,35 @@ def test_load_chosen_on_the_save_screen_is_not_internal():
     assert run.experience.internal_saves == set()
 
 
+def test_unread_save_screen_load_is_not_internal_and_screen_saves_undo_it(tmp_path):
+    # 区間の間に、開いたばかりのセーブの画面で Enter を連打してロードした。スロットの文字をまだ読んでいなかったので、
+    # ゲームが自分でロードしたセーブとして覚え、区間のあとに戻らず 63 分進めなかった。覚えたセーブはランをまたいで残った
+    from yomawari.fuzz.experience import Experience
+    path = tmp_path / "game.json"
+    s, st, run = _session(launch=0)
+    run.experience = Experience(path)
+    _show(st, "SaveLoadUI", LOAD, _page({_label(1): "2. 2026-11-06 10:01:00"}))
+    _weights(s, st, 0.0)  # セーブ済みのスロットの並びを見た
+    _show(st, "SaveLoadUI", LOAD, {})  # 開き直したばかりで、まだ読んでいない
+    assert s._on_save_screen(Op("key", arg="enter"))
+    # 前のランで間違えて覚えたセーブは、セーブの画面からセーブ・ロードしたら取り消す
+    run.experience.internal_saves |= {"GameSave057", "GameSave003", "ReturnPoint"}
+    s._save_screen_at, s._save_screen_last = time.monotonic(), True
+    s.on_event(Event("game", "save", {"slot": "GameSave057", "phase": "start"}, 0))
+    s.on_event(Event("game", "load", {"slot": "GameSave003", "phase": "start"}, 0))
+    assert run.experience.internal_saves == {"ReturnPoint"}
+    assert any("`GameSave057`" in n and "取り消した" in n for n in run.notes)
+    # このランでセーブの画面から扱ったスロットは、あとで画面の外からロードが始まっても覚えない
+    s._save_screen_at, s._save_screen_last = None, False
+    s.on_event(Event("game", "load", {"slot": "GameSave057", "phase": "start"}, 0))
+    assert "GameSave057" not in run.experience.internal_saves
+    run.experience.save()
+    assert Experience(path).internal_saves == {"ReturnPoint"}
+    run.experience.internal_saves.clear()
+    run.experience.save()
+    assert "internal_saves" not in path.read_text(encoding="utf-8")  # 空になったら消す
+
+
 def test_save_first_does_not_count_time_inside_flow():
     # 流れの外にいた一瞬にセーブしようとし始め、そのあとずっと流れの途中だった。流れの操作が先に
     # 選ばれて一度もセーブしないまま時間切れになり、流れの途中で終了を試して、約 2 時間前のセーブに戻った
