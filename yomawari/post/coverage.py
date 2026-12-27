@@ -2,6 +2,8 @@
 
 events.jsonl から、ランで着いた scene と本文の行、出た画面と押したボタン、試した「状態×操作」の組、出た選択肢と
 選んだものを数える。ゲームのスクリプト全体の大きさはハーネスに分からないので、割合ではなく、着いたものの数で出す。
+伏せ字の項目がある一覧（回想・ギャラリーなど）は、一覧の台帳（events.jsonl の listing）から、項目ごとに、ランで最初に
+伏せ字だったか（読む前は分からないので、一度でも伏せ字と読めたか）と、最後に見たときに伏せ字だったかを比べ、このランで開いたもの・伏せ字のままのものを数える。
 状態は、操作したときにいちばん上に開いていたモーダルな画面（menu）の名前。選択肢が出ていれば「選択肢」、どちらもなければ「本文」
 （いつも出ているモーダルでない画面は、状態に入れない。本文を読んでいるあいだも出ているため）。
 """
@@ -13,8 +15,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
+from ..config import FUZZ_DEFAULTS
+from ..fuzz.looks import letters
+
 TEXT_STATE = "本文"
 CHOICE_STATE = "選択肢"
+MASKED = "伏せ字"  # 台帳の状態（fuzz/listing.py の STATUS_JA）
 
 
 @dataclass
@@ -30,6 +36,8 @@ class Coverage:
     menus: dict[str, _Menu] = field(default_factory=dict)
     pairs: Counter = field(default_factory=Counter)  # (状態, 操作) → 回数
     choices: dict[tuple[str, ...], set[int]] = field(default_factory=dict)  # 選択肢の並び → 選んだ番号
+    # 一覧（画面/ボタンの名前）→ 項目の label → [一度でも伏せ字だったか, 最後に見たときに伏せ字だったか, 最後に読めた文字]
+    unlocks: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
 
 
 def _button_labels(menu: str, buttons: list[Any]) -> list[str]:
@@ -51,7 +59,7 @@ def _target(label: str) -> str | None:
     return rest if "/" in rest else None
 
 
-def collect(events: list[dict]) -> Coverage:
+def collect(events: list[dict], unlock_letters: int = FUZZ_DEFAULTS["revive_letters"], masked_chars: str = "") -> Coverage:
     cov = Coverage()
     walls = [e for e in events if e.get("wall")]
     start = walls[0]["wall"] if walls else None
@@ -95,6 +103,8 @@ def collect(events: list[dict]) -> Coverage:
                 # 選んだ選択肢の本文の行と空の choices が、choices_done より先に届くことがある
                 cov.choices[last].add(d["index"])
         elif e.get("source") == "harness":
+            if kind == "listing" and d.get("menu"):
+                _note_listing(cov, d.get("items") or {}, unlock_letters, masked_chars)
             if kind == "launch":
                 modals.clear()
                 pending = None
@@ -108,6 +118,40 @@ def collect(events: list[dict]) -> Coverage:
     return cov
 
 
+def _note_listing(cov: Coverage, items: dict[str, Any], need: int, chars: str) -> None:
+    """台帳の項目ごとに、伏せ字と読めたか・題名が読めたか（伏せ字の文字がなく、読める文字が need 文字以上）を覚える。
+    番号だけ（「No.003」）のように、どちらとも決まらない読み取りでは変えない。伏せ字の項目の題名の部分を読み落とすと
+    番号だけになり、台帳では伏せ字でなくなるので、それで開いたとすると、開いていないものも数えてしまう。"""
+    for label, rec in items.items():
+        if not isinstance(rec, list) or len(rec) < 2:
+            continue
+        text = rec[0] if isinstance(rec[0], str) else None
+        if rec[1] == MASKED:
+            now = True
+        elif text and letters(text, chars) >= need and not any(c in chars for c in text):
+            now = False
+        else:
+            continue
+        row = cov.unlocks.setdefault(str(label).split("#", 1)[0], {})
+        ever = row[label][0] if label in row else False
+        row[label] = [ever or now, now, text]
+
+
+def _unlock_rows(cov: Coverage) -> dict[str, dict[str, list[Any]]]:
+    """伏せ字の項目が一度でもあった一覧だけ（セーブのスロットのように、伏せ字にしない一覧は開く・開かないがない）。"""
+    return {k: row for k, row in cov.unlocks.items() if any(ever for ever, _, _ in row.values())}
+
+
+def _nth(label: str) -> int:
+    _, _, n = label.rpartition("#")
+    return int(n) if n.isdigit() else 0
+
+
+def _items(row: dict[str, list[Any]], labels: list[str]) -> str:
+    labels = sorted(labels, key=_nth)  # 一覧の並びの順
+    return ", ".join(f"`{x}`「{row[x][2]}」" if row[x][2] else f"`{x}`" for x in labels)
+
+
 def _hms(sec: float) -> str:
     s = int(sec)
     return f"{s // 3600:d}:{s % 3600 // 60:02d}:{s % 60:02d}"
@@ -119,7 +163,7 @@ def _names(items: list[str]) -> str:
 
 def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
     """「カバレッジ」の節の行。記録に本文も操作もなければ空。"""
-    cov = collect(events)
+    cov = collect(events, int(cfg.get("revive_letters", FUZZ_DEFAULTS["revive_letters"])), str(cfg.get("masked_chars", "")))
     if not (cov.scenes or cov.lines or cov.pairs):
         return []
     lines_total = sum(len(v) for v in cov.lines.values())
@@ -152,6 +196,26 @@ def render(events: list[dict], cfg: dict[str, Any]) -> list[str]:
             rest = sorted(m.buttons - m.pressed)
             out.append(f"| `{name}` | {len(m.buttons)} | {len(m.pressed & m.buttons)} | {_names(rest) if rest else '—'} |")
         out.append("")
+    unlocks = _unlock_rows(cov)
+    if unlocks:
+        out += [
+            "### アンロックの一覧", "",
+            "伏せ字（「？？？」など）の項目がある一覧ごとに、項目を数えた。伏せ字と読めたことがあり、そのあと題名が読めたものを"
+            "「このランで開いた」、最後に読めたときも伏せ字だったものを「伏せ字のまま」とした。伏せ字のままの項目は、このランでは"
+            "開けられなかった（取れない不具合か、まだそこまで遊んでいないか）。見にいかなかった項目と、番号しか読めなかった"
+            "項目（伏せ字か題名か分からない）は数えない。文字は画面から読んだもので、読み違いがある", "",
+            "| 一覧 | 数えた項目 | 初めから題名が読めた | このランで開いた | 伏せ字のまま |", "|---|---|---|---|---|",
+        ]
+        details = []
+        for key, row in sorted(unlocks.items()):
+            opened = [x for x, (ever, last, _) in row.items() if ever and not last]
+            closed = [x for x, (_, last, _) in row.items() if last]
+            out.append(f"| `{key}` | {len(row)} | {len(row) - len(opened) - len(closed)} | {len(opened)} | {len(closed)} |")
+            if opened:
+                details.append(f"- `{key}` でこのランで開いた: {_items(row, opened)}")
+            if closed:
+                details.append(f"- `{key}` で伏せ字のまま: {_items(row, closed)}")
+        out += ["", *details, ""] if details else [""]
     if cov.pairs:
         out += ["### 状態×操作", "", "| 状態 | 操作の種類 | 操作の回数 |", "|---|---|---|"]
         ops: Counter = Counter()
