@@ -49,7 +49,7 @@ from .input.base import InputDriver
 from .input.pointer import Pointer
 from .platform import Platform
 from .profile import GameSpec
-from .post.report import RunSummary, write_report
+from .post.report import REPORT_KEYS, RunSummary, write_report
 from .purpose import Purpose
 from .savestate import SaveState, SaveTarget, learned_save_dir, previous_run_save, remember_save_dir, resolve_target
 from .screen import Screen
@@ -403,9 +403,9 @@ class Harness:
             self.notes.append(f"ランの情報を保存できませんでした（yomawari report で作り直せません）: {e}")
 
     def _report_cfg(self) -> dict[str, Any]:
-        """レポートの設定（[fuzz] の report_* と stall_report_sec）。操作しないモード（aging）では、進めなかった区間を出さない
+        """レポートの設定（[fuzz] の report_* と REPORT_KEYS）。操作しないモード（aging）では、進めなかった区間を出さない
         （操作しないので、進まないのが正常）。"""
-        cfg = {k: v for k, v in self.fuzz_cfg.items() if k.startswith("report_") or k == "stall_report_sec"}
+        cfg = {k: v for k, v in self.fuzz_cfg.items() if k.startswith("report_") or k in REPORT_KEYS}
         if self._fuzz is None:
             cfg["stall_report_sec"] = 0.0
         return cfg

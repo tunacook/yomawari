@@ -83,3 +83,36 @@ def test_render_lists_everything_and_empty():
     assert "ほか" not in out
     assert "| `s39` | 0 |" in out and "| `M34` | 7 | 0 |" in out and "`M0/B6`" in out
     assert render([h("launch", 0, pid=1)], {}) == []
+
+
+def _listing(n, items):
+    return h("listing", n, menu="GalleryUI", items=items)
+
+
+def test_unlock_lists_count_opened_and_still_masked():
+    # 伏せ字の項目がある一覧は、伏せ字と読めたあとに題名が読めたものを「開いた」、最後まで伏せ字のものを「伏せ字のまま」と数える。
+    # 番号だけの読み取り（題名を読み落とした）では変えない。セーブのスロットのように伏せ字のない一覧は出さない
+    events = EVENTS + [
+        _listing(21, {"GalleryUI/Slot": ["No.001 夕焼け", "未確認"], "GalleryUI/Slot#1": ["No.002 ？？？", "伏せ字"],
+                      "GalleryUI/Slot#2": ["No.003 ？？？", "伏せ字"], "GalleryUI/Slot#3": ["No.004 ？？？", "伏せ字"]}),
+        _listing(22, {"GalleryUI/Slot": ["No.001 夕焼け", "押せた"], "GalleryUI/Slot#1": ["No.002 海辺の駅", "押せた"],
+                      "GalleryUI/Slot#2": ["No.003", "未確認"], "GalleryUI/Slot#3": ["No.004", "未確認"]}),
+        _listing(23, {"GalleryUI/Slot#3": ["No.004 夜の校舎", "未確認"]}),
+        h("listing", 24, menu="SaveUI", items={"SaveUI/Slot": ["No.001 Empty", "未確認"], "SaveUI/Slot#1": ["2026", "押せた"]}),
+    ]
+    cov = collect(events, 3, "？")
+    assert cov.unlocks["GalleryUI/Slot"] == {
+        "GalleryUI/Slot": [False, False, "No.001 夕焼け"],
+        "GalleryUI/Slot#1": [True, False, "No.002 海辺の駅"],
+        "GalleryUI/Slot#2": [True, True, "No.003 ？？？"],  # 番号だけの読み取りでは、開いたとしない
+        "GalleryUI/Slot#3": [True, False, "No.004 夜の校舎"],
+    }
+    text = "\n".join(render(events, {"revive_letters": 3, "masked_chars": "？"}))
+    assert "| `GalleryUI/Slot` | 4 | 1 | 2 | 1 |" in text
+    assert "- `GalleryUI/Slot` でこのランで開いた: `GalleryUI/Slot#1`「No.002 海辺の駅」, `GalleryUI/Slot#3`「No.004 夜の校舎」" in text
+    assert "- `GalleryUI/Slot` で伏せ字のまま: `GalleryUI/Slot#2`「No.003 ？？？」" in text
+    assert "SaveUI" not in text.split("### アンロックの一覧")[1].split("###")[0]
+
+
+def test_no_unlock_section_without_masked_items():
+    assert "### アンロックの一覧" not in "\n".join(render(EVENTS, {}))

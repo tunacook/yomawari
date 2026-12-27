@@ -10,12 +10,16 @@ from typing import Any
 
 from ..config import FUZZ_DEFAULTS
 from ..events import SEVERITIES, Issue
+from ..fuzz.looks import load_masked_chars
 from ..judge import looks as looks_judge
 from .compare import PrevRun, load_previous
 from .coverage import render as render_coverage
 from .digest import _cell, build_items, render_top
 from .settings import render as render_settings
 from .stalls import load_events
+
+# [fuzz] の report_* のほかに、レポートで使う設定（進めなかった区間の長さ、アンロックの一覧で題名が読めたとみなす文字数）
+REPORT_KEYS = ("stall_report_sec", "revive_letters")
 
 SEVERITY_LABEL = {"critical": "Critical", "major": "Major", "minor": "Minor", "info": "Info"}
 LOG_ERROR_RULE = "L-01"
@@ -78,8 +82,10 @@ def _error_before(issue: Issue, issues: list[Issue], window: float) -> Issue | N
 def render(summary: RunSummary, issues: list[Issue], run_dir: Path, files: dict[str, str] | None = None) -> str:
     """report.md の中身。先頭に「まとめ」「やること」と項目ごとの節（post/digest.py）、そのあとにランの情報・性能・
     一度も反応しなかったボタン・実行環境を置く（DESIGN.md §12「レポート構成」）。"""
-    cfg = {**{k: v for k, v in FUZZ_DEFAULTS.items() if k.startswith("report_") or k == "stall_report_sec"},
+    cfg = {**{k: v for k, v in FUZZ_DEFAULTS.items() if k.startswith("report_") or k in REPORT_KEYS},
            **summary.report_cfg}
+    rules = Path(summary.rules_path)
+    cfg["masked_chars"] = load_masked_chars(rules) if rules.is_file() else ""  # カバレッジの「アンロックの一覧」で使う
     if summary.mode == "aging":
         cfg["stall_report_sec"] = 0.0  # 操作しないので、進まないのが正常
     events = load_events(run_dir / "events.jsonl")
