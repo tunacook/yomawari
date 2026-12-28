@@ -217,6 +217,10 @@ class FuzzRun:
     masked_chars: str = ""  # rules.yaml の inactive_hints.masked（伏せ字の文字）
     save_hints: SaveHints = field(default_factory=SaveHints)  # rules.yaml の save_hints（セーブ済みのスロット・続きから）
     resume_until: float | None = None  # 起動し直して、続きから遊ぼうとしているあいだ（この時刻まで）
+    resume_why: str | None = None  # 続きから遊ぼうとしたわけ（ハーネスの記録に書く。None は起動し直した・--continue）
+    # エンディング（プロファイルの [finish] at）に届いてから、まだタイトルに戻っていない。エンディングのあとタイトルに
+    # 戻ったら、続きから遊ばずに、はじめから遊び直す（DESIGN.md §9「エンディングのあとの遊び直し」）
+    finished: bool = False
     saved_t: float | None = None  # 最後にセーブした時刻（流れの外。ゲームが流れの中で自分でするセーブは除く）
     saved_wall: float | None = None  # saved_t と同じときの time.time()（スロットの文字の日時と比べる。起動し直しても残す）
     resume_pages: int = 0  # 続きから遊ぶあいだに、ページを送った回数
@@ -878,6 +882,7 @@ class FuzzSession:
             self._forget_ledger("タイトルに戻った")
             self._end_play()
             self._choose_intent("タイトルに戻った")
+            self._resume_after_title()
         if self.state.resolution_changes != self._resolution_changes:
             self._resolution_changes = self.state.resolution_changes
             key = self.recent_press()
@@ -1048,6 +1053,8 @@ class FuzzSession:
             run.opened_by.setdefault(name, opener)
 
     def on_event(self, ev: Event) -> None:
+        if ev.source == "harness" and ev.kind == "finish_reached":
+            self.run.finished = True  # このあとタイトルに戻ったら、はじめから遊び直す（_resume_after_title）
         if ev.source == "game":
             if ev.launch == self.launch:
                 self._keep_opener(ev)
@@ -2164,9 +2171,31 @@ class FuzzSession:
         （--continue なら、最初の起動でも前のランのセーブの続きを遊ぶ）。"""
         run = self.run
         run.resume_load = None
+        run.finished = False  # 前の起動でエンディングに届いたことは、この起動でタイトルに戻ったときに使わない
         if (self.first and not run.continue_previous) or float(self.cfg["resume_sec"]) <= 0:
             run.return_wall = None
             return
+        self._begin_resume(None)
+
+    def _resume_after_title(self) -> None:
+        """起動したままタイトルに戻ったら（イレギュラー操作でタイトルへ戻るボタンを押したなど）、起動し直したときと同じく
+        続きから遊ぶ。人もうっかりタイトルに戻ったら「続きから」で自分のセーブをロードする。続きから遊ばないと、
+        セーブ済みのスロットは押さない（saved_slot_factor）ので、残る道が「はじめから」だけになる（終盤でタイトルに戻り、
+        はじめから遊び直して、ランの終わりまでの 2 時間 45 分、読んだ本文を読み直した）。
+        エンディングのあとに戻ったときは、はじめから遊び直す（「エンディングのあとの遊び直し」）。このランでまだセーブして
+        いなければ、そのときあるセーブは前のランや人が遊んだものなので、続きから遊ばない（ランの最初の起動と同じ）。"""
+        run = self.run
+        if run.finished:
+            run.finished = False
+            return
+        if run.saved_wall is None or run.resume_until is not None or float(self.cfg["resume_sec"]) <= 0:
+            return
+        run.resume_load = None
+        self._begin_resume("タイトルに戻ったので")
+
+    def _begin_resume(self, why: str | None) -> None:
+        run = self.run
+        run.resume_why = why
         run.resume_until = time.monotonic() + float(self.cfg["resume_sec"])
         run.resume_pages = 0
         run.resume_texts = {}
@@ -2181,7 +2210,7 @@ class FuzzSession:
             run.return_wall = None
             run.notes.append(f"区間の前にセーブしたところへ戻ろうとした: {how}（起動 #{self.launch}）")
             return
-        why = "前のランの続きから遊ぶ（--continue）ので" if self.first else "起動し直したので"
+        why = run.resume_why or ("前のランの続きから遊ぶ（--continue）ので" if self.first else "起動し直したので")
         run.notes.append(f"{why}続きから遊ぼうとした: {how}（起動 #{self.launch}）")
 
     def _note_best(self, saved: list[Target]) -> None:

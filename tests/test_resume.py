@@ -139,6 +139,54 @@ def test_first_launch_and_timeout_do_not_resume():
     assert any("ロードも本文の始まりもなかった" in n for n in run.notes)
 
 
+def _title(st):
+    """起動して最初のタイトル（モーダルでない、最初にボタンを持った menu）。"""
+    _feed(st, "menu", name="TitleUI", modal=False, buttons=TITLE)
+    st.set_read_text(TITLE_TEXT)
+
+
+def _back_to_title(s, st):
+    """本編を読んだあとタイトルに戻る（state と session の両方に流す）。"""
+    for kind, d in (("menu_close", {"name": "TitleUI"}), ("line", {"line_id": "s1:1"}),
+                    ("menu", {"name": "TitleUI", "modal": False, "buttons": TITLE})):
+        ev = Event("game", kind, d, s.launch)
+        st.feed(ev)
+        s.on_event(ev)
+
+
+def test_title_return_resumes_like_relaunch():
+    # 終盤でイレギュラー操作からタイトルに戻り、セーブ済みのスロットを押さないまま「はじめから」を選び、
+    # ランの終わりまで読んだ本文を読み直した。起動したままタイトルに戻っても、続きから遊ぶ
+    s, st, run = _session(launch=0)
+    _title(st)
+    run.saved_wall = time.time() - 60
+    _back_to_title(s, st)
+    assert run.resume_until is not None
+    w = _weights(s, st, 0.0)
+    assert w["click TitleUI/ContinueButton"] == CLICK * BOOST
+    assert w["click TitleUI/NewGameButton"] == pytest.approx(CLICK * LOW)
+    s.on_event(Event("game", "load", {"slot": "GameSave006", "phase": "start"}, 0))
+    assert run.resume_until is None
+    assert any("タイトルに戻ったので続きから遊ぼうとした" in n for n in run.notes)
+
+
+def test_title_return_without_own_save_or_after_ending_starts_over():
+    # このランでまだセーブしていなければ、そのときのセーブは前のランや人のもの。続きから遊ばない
+    s, st, run = _session(launch=0)
+    _title(st)
+    _back_to_title(s, st)
+    assert run.resume_until is None
+    # エンディングのあとタイトルに戻ったら、はじめから遊び直す（DESIGN.md §9「エンディングのあとの遊び直し」）
+    run.saved_wall = time.time() - 60
+    s.on_event(Event("harness", "finish_reached", {"line_id": "end:1", "count": 1}, 0))
+    _back_to_title(s, st)
+    assert run.resume_until is None
+    assert _weights(s, st, 0.0)["click TitleUI/NewGameButton"] == CLICK
+    # 遊び直しの途中でまたタイトルに戻ったら、続きから遊ぶ
+    _back_to_title(s, st)
+    assert run.resume_until is not None
+
+
 def test_relaunch_for_save_dir_plays_like_the_first_launch():
     # セーブの場所が違って起動し直した起動 #1 を、ラン中に起動し直したとみなして続きから遊ぼうとし、
     # セーブがなく 180 秒むだにした。ゲームはまだ何も進めていないので、最初の起動と同じく、はじめから遊ぶ
