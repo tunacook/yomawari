@@ -187,6 +187,42 @@ def test_title_return_without_own_save_or_after_ending_starts_over():
     assert run.resume_until is not None
 
 
+def _game(s, st, kind, **d):
+    ev = Event("game", kind, d, s.launch)
+    st.feed(ev)
+    s.on_event(ev)
+
+
+def test_no_resume_into_ending_until_started_over():
+    # いちばん新しいセーブはエンディングの中にある。ロードしてはエンディングを読み、タイトルに戻ってまたロードするのを
+    # 86 分くり返した（エンディングに届いた知らせは、エンディングの行が続くあいだ 1 回しか出ない）。
+    # エンディングに届いたら、はじめから遊び直すまで、タイトルに戻っても起動し直しても続きから遊ばない
+    s, st, run = _session(launch=0)
+    _title(st)
+    run.saved_wall = time.time() - 60
+    _game(s, st, "menu_close", name="TitleUI")
+    _game(s, st, "line", line_id="end:1")
+    s.on_event(Event("harness", "finish_reached", {"line_id": "end:1", "count": 1}, 0))
+    _game(s, st, "menu", name="TitleUI", modal=False, buttons=TITLE)
+    assert run.resume_until is None
+    # 区間などでエンディングの中のセーブをロードし、またエンディングを読んでタイトルに戻った
+    _game(s, st, "menu_close", name="TitleUI")
+    _game(s, st, "load", slot="GameAutoSave001", phase="start")
+    _game(s, st, "line", line_id="end:2")
+    _game(s, st, "menu", name="TitleUI", modal=False, buttons=TITLE)
+    assert run.resume_until is None
+    assert sum("エンディングのあとにタイトルに戻った" in n for n in run.notes) == 1
+    # 起動し直しても、はじめから遊ぶ
+    s2 = FuzzSession(run, st, s.pointer, lambda _: None, 1, lambda _: None)
+    assert run.resume_until is None
+    # はじめから遊び直した（ロードせずに本文が始まった）あとは、タイトルに戻ったら続きから遊ぶ
+    _game(s2, st, "menu_close", name="TitleUI")
+    _game(s2, st, "line", line_id="s1:1")
+    assert not run.finished
+    _game(s2, st, "menu", name="TitleUI", modal=False, buttons=TITLE)
+    assert run.resume_until is not None
+
+
 def test_relaunch_for_save_dir_plays_like_the_first_launch():
     # セーブの場所が違って起動し直した起動 #1 を、ラン中に起動し直したとみなして続きから遊ぼうとし、
     # セーブがなく 180 秒むだにした。ゲームはまだ何も進めていないので、最初の起動と同じく、はじめから遊ぶ
