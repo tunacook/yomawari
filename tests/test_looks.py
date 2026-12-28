@@ -720,6 +720,46 @@ def test_silent_slot_comes_back_when_title_becomes_readable():
     assert label not in run.silent_letters
 
 
+def test_first_page_already_shown_by_button_list_is_expected_silent():
+    # 1 ページ目のボタンは、ほかのページから押すと「前へ」のボタンが消えるので反応したとし、ほかのボタンの文字の
+    # 記録は残らなかった。1 ページ目が出ているときに 3 回押して、反応しないので S-05 にした。押して同じ画面の
+    # ボタンの並びだけが変わったときも、そのあとの並びを覚え、いまの並びが同じなら反応しなくて正しい押下とする
+    from yomawari.fuzz.ops import Op
+
+    slots = [_slot(i) for i in range(3)]
+    page = Target("button", "AlbumUI", "Page01", (0.1, 0.8, 0.2, 0.9))
+    prev = {"name": "Previous", "rect": [0.3, 0.8, 0.4, 0.9]}
+    st = GameState()
+    st.feed(Event("game", "resolution", {"w": 2000, "h": 1000}, 0))
+
+    def show(with_prev):
+        st.feed(Event("game", "menu", {"name": "AlbumUI", "modal": True, "buttons": [
+            {"name": "Slot", "rect": list(x.rect)} for x in slots] + [{"name": "Page01", "rect": list(page.rect)}]
+            + ([prev] if with_prev else [])}, 0))
+
+    show(True)
+    windows = FakeWindows(WindowInfo(1, ScreenRect(0, 0, 1000, 500), True), front=1,
+                          shot=_shot([(x.rect, 120) for x in slots]))
+    run = FuzzRun(mode="random", decider=RandomDecider(random.Random(1), 0.2), guard=Guard({}),
+                  rng=random.Random(1), cfg=CFG, response_timeout=0.1)
+    events = []
+    s = FuzzSession(run, st, Pointer(windows, _Mouse(), 1, st, activate_wait=0), events.append, 0, lambda _: None)
+    target = next(t for t in st.targets() if t.name == "Page01")
+    s.pointer.driver.click = lambda *a, **k: show(False)
+    asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
+    res = [e.data for e in events if e.kind == "op_result"][-1]
+    assert res["responded"] and not res["texts_changed"] and not res["screen_changed"]
+    assert f"click {target.label}" in run.switches
+    # 1 ページ目が出ているときに押しても、何も起きないのが正しい
+    s.pointer.driver.click = lambda *a, **k: None
+    asyncio.run(s._normal(Op("click", target), "modal:AlbumUI", False))
+    res = [e.data for e in events if e.kind == "op_result"][-1]
+    assert not res["responded"] and res["expected_silent"] == "already_shown"
+    # ほかのページ（「前へ」がある）が出ていれば、反応しなくて正しい押下とはしない
+    show(True)
+    assert s._expected_silent(next(t for t in st.targets() if t.name == "Page01")) is None
+
+
 def test_text_change_in_same_screen_counts_as_response():
     # セーブ画面のページのボタンを押すと、スロットの文字（日時など）だけが入れ替わり、ボタンの名前の
     # 並びは変わらない。「押しても反応しない」（S-05）とした。押しても画面の並びが変わらなければ、同じ画面のほかの
