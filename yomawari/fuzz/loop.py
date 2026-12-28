@@ -201,6 +201,10 @@ class FuzzRun:
     # これと同じなら、そのページはもう出ていて、押しても何も起きないのが正しい（出ているページのボタンを 3 回押して、
     # 反応しないので S-05 にした）
     switch_views: dict[str, dict[str, str]] = field(default_factory=dict)
+    # ページ・タブのボタン（label）→ 押して同じ画面のボタンの並びだけが変わったときの、その画面の見えているボタンの並び。
+    # いまの並びがこれと同じなら、そのページはもう出ていて、押しても何も起きないのが正しい（1 ページ目のボタンは、
+    # ほかのページから押すと「前へ」のボタンが消えるので反応したとし、1 ページ目が出ているときに 3 回押して S-05 にした）
+    switch_lists: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # 押すと設定の値だけが変わったボタン（label）→ 変わった設定と、押したあとの値。同じ値のときに押して反応しないのは、
     # 「選ばれている値を押しても作用しない」ことを確かめた押下で、不具合としない（選ばれている
     # 言語・文字の速さの選択肢を押して S-05 にした）
@@ -2934,6 +2938,11 @@ class FuzzSession:
         return {label for label in run.answered | run.experience.progressed_targets()
                 if run.miss_streak[label] < limit}
 
+    def _menu_buttons(self, menu: str) -> tuple[str, ...] | None:
+        """その画面の見えているボタンの並び（label）。画面が出ていなければ None。"""
+        m = self.state.menus.get(menu)
+        return tuple(b.label for b in m.visible_buttons) if m is not None else None
+
     def _expected_silent(self, t: Target | None) -> str | None:
         """押しても反応しないのが正しい押下か。プロファイルの silent に書いたボタンは profile、押すと設定の値だけが
         変わるボタンで、その値がもう選ばれているときは already_set、ページ・タブのボタンで、押したときに出たページが
@@ -2946,6 +2955,9 @@ class FuzzSession:
         now = self.state.settings or {}
         if effect and all(now.get(k) == v for k, v in effect.items()):
             return "already_set"
+        shown = self.run.switch_lists.get(t.label)
+        if shown is not None and self._menu_buttons(t.menu) == shown:
+            return "already_shown"
         view = self.run.switch_views.get(t.label)
         if view:
             texts = {k: v for k, v in self.state.read_text.items() if k in view}
@@ -2962,7 +2974,7 @@ class FuzzSession:
         if reason == "profile":
             why = "プロファイルの silent に書いてある"
         elif reason == "already_shown":
-            why = "押すと出るページ（ほかのボタンの文字）がもう出ていた"
+            why = "押すと出るページ（ほかのボタンの文字か並び）がもう出ていた"
         else:
             why = ("押すと選ばれる設定の値（" + "、".join(f"{k}={v}" for k, v in run.setting_effects[t.label].items())
                    + "）がもう選ばれていた")
@@ -3512,6 +3524,7 @@ class FuzzSession:
         line_before = (self.state.line, self.state.line_done)
         reading_before = self.state.top_modal() is None
         buttoned_before = self._buttoned_menus()
+        menu_before = self._menu_buttons(op.target.menu) if op.target is not None else None
         behind = self._script_behind()
         # 反応しないと見込んでいるボタンは、何も起きないことを確かめるだけなので、待つ時間を短くする
         quiet = op.target is not None and (op.target.label in self._quiet() or expected is not None)
@@ -3579,9 +3592,19 @@ class FuzzSession:
                 self.run.hits[(rkey, op.label)] += 1
             # ほかのボタンの文字だけが変わった（ページ・タブを切り替えた）ものも、選ばれているものを押し直すと何も起きない
             # （セーブ画面で、表示中のページのボタンを応答確認で押し、S-01 にした）
-            if op.target is not None and (op.target.type == "toggle" or texts_changed or (
+            # 押して同じ画面のボタンの並びだけが変わった（本文も設定も変わらない）。最初・最後のページへ切り替えると、
+            # 送るボタンが出たり消えたりする
+            listed = (op.target is not None and not screen_changed and not texts_changed
+                      and (self.state.line, self.state.line_done) == line_before
+                      and self.state.settings_changes == settings_before
+                      and menu_before is not None and (now_list := self._menu_buttons(op.target.menu)) is not None
+                      and now_list != menu_before and op.target.label not in self.run.ledger.items)
+            if op.target is not None and (op.target.type == "toggle" or texts_changed or listed or (
                     self.state.settings_changes != settings_before and not screen_changed)):
                 self.run.switches.add(op.label)
+            if listed:
+                assert op.target is not None
+                self.run.switch_lists[op.target.label] = self._menu_buttons(op.target.menu) or ()
             # 一覧の項目は選ぶもので、ページ・タブのボタンではない。動いている一覧の項目を押すと、ほかの項目の文字が
             # 読み直しで変わることがある。覚えると「ページがもう出ている」として反応しなかった回数を数えず、押せない
             # 項目を約 9 分半で 307 回押し続けた
