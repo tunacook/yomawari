@@ -193,6 +193,9 @@ FUZZ_DEFAULTS: dict[str, Any] = {
     "intent_explore": 1.0,
     # 寄り道を始める操作（本文を読んでいるときの右クリック・ホイール上、本文中に出ている操作のボタン）の重みに掛ける
     "progress_detour_factor": 0.2,
+    # 「本編を進める」あいだ、寄り道の話から戻ってゲームが開き直した一覧が出ていれば、画面を抜ける操作（Esc・右クリック）の
+    # 重みに掛ける
+    "progress_leave_factor": 5.0,
     "explore_detour_factor": 3.0,
     # S-02 / S-03（ゲームは動いているが進まない）のとき、再起動する前に、抜け出す操作をこの回数まで試す
     "recover_ops": 8,
