@@ -2164,14 +2164,27 @@ class FuzzSession:
         """「本編を進める」あいだは、寄り道の話（思い出など）に入る操作（side_entries）の重みに progress_detour_factor を
         掛ける。寄り道の話を読み終えると、ゲームはその話を選んだ一覧に戻すので、減らさないと一覧から次の話を選び続け、
         本編に戻らない（一覧から読んだことのある思い出を 6 つ続けて読み、22 分本編に戻らなかった）。ゲームの流れの
-        あいだと、読みに行くもの（_reading_due）があるあいだは減らさない（流れと読みに行く操作が、要る話を選ぶ）。"""
+        あいだと、読みに行くもの（_reading_due）があるあいだは減らさない（流れと読みに行く操作が、要る話を選ぶ）。
+
+        同じあいだ、寄り道の話から戻ってゲームが開き直した一覧（restored_idle）が出ていれば、画面を抜ける操作
+        （Esc・右クリック）の重みに progress_leave_factor を掛ける。人も読み終えて一覧に戻されたら、一覧を閉じて
+        本編に戻る。掛けないと、一覧の中の画面（要約・かけらなど）を開いては閉じ、ときどき読んだことのある思い出を
+        読み直して、19 分本編に戻らなかった（話に入るボタンを減らしても、要約を開き直すたびに 2 割ほど選んだ）。"""
         run = self.run
-        if (run.intent != "progress" or run.burst is not None or not run.side_entries
+        if (run.intent != "progress" or run.burst is not None
                 or run.flow.active is not None or self._reading_due() is not None):
             return cands
-        f = float(self.cfg["progress_detour_factor"])
+        side = float(self.cfg["progress_detour_factor"])
+        leave = float(self.cfg["progress_leave_factor"]) if run.restored_idle & set(self.state.menus) else 1.0
         key = state_key(self.state)
-        return [op.scaled("side", f) if (key, op.label) in run.side_entries else op for op in cands]
+        out: list[Op] = []
+        for op in cands:
+            if (key, op.label) in run.side_entries:
+                op = op.scaled("side", side)
+            elif op.group == "leave":
+                op = op.scaled("leave", leave)
+            out.append(op)
+        return out
 
     # --- 続きから遊ぶ（fuzz/resume.py） ---
 

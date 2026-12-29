@@ -999,3 +999,46 @@ def test_button_that_starts_a_side_story_is_put_off_while_progressing():
     _feed(st, "menu", name="EpisodeUI", modal=False, buttons=[])
     _feed(st, "line", line_id="story/s1:1", text="本文")
     assert state_key(st) != key and s._apply_side([enter]) == [enter]
+
+
+def test_leaving_is_preferred_in_a_list_reopened_after_a_side_story():
+    """寄り道の話（思い出など）から戻って、ゲームがハーネスの開いた一覧を開き直したら、「本編を進める」あいだは画面を
+    抜ける操作（Esc・右クリック）を優先する（一覧の中の画面を開いては閉じ、読んだことのある話を読み直して、19 分本編に
+    戻らなかった）。"""
+    s, st, run = _session(launch=0)
+    run.intent = "progress"
+
+    def game(kind, **d):
+        ev = Event("game", kind, d, 0)
+        st.feed(ev)
+        s.on_event(ev)
+
+    buttons = [{"name": "Item", "rect": [0.1, 0.1, 0.3, 0.2], "type": "button"}]
+    esc, rclick = Op("key", arg="esc", group="leave"), Op("right_click", group="leave")
+    game("menu", name="AlbumUI", modal=True, buttons=buttons)
+    run.opened_by["AlbumUI"] = "MenuUI/ToAlbum"
+    item = Op("click", target=st.find("AlbumUI/Item", 0), group="button")
+    # ハーネスが開いただけの一覧では、抜ける操作を変えない
+    assert s._apply_side([esc, rclick, item]) == [esc, rclick, item]
+    game("save", slot="EpisodeReturn", phase="start")
+    game("menu_close", name="AlbumUI")
+    s._sync_lists()
+    game("load", slot="EpisodeReturn", phase="start")
+    game("menu", name="AlbumUI", modal=True, buttons=buttons)
+    assert run.restored_idle == {"AlbumUI"}
+    f = float(run.cfg["progress_leave_factor"])
+    out = s._apply_side([esc, rclick, item])
+    assert out[0].weight == pytest.approx(esc.weight * f) and out[0].why[-1] == ("leave", f)
+    assert out[1].weight == pytest.approx(rclick.weight * f) and out[2] == item
+    # 一覧の中で開いた画面（要約など）が手前にあっても、一覧が出ているあいだは同じ
+    game("menu", name="SummaryUI", modal=True, buttons=buttons)
+    assert s._apply_side([esc])[0].weight == pytest.approx(esc.weight * f)
+    # 「画面を見て回る」あいだは変えない
+    run.intent = "explore"
+    assert s._apply_side([esc]) == [esc]
+    run.intent = "progress"
+    # 一覧を閉じたら戻す
+    game("menu_close", name="SummaryUI")
+    game("menu_close", name="AlbumUI")
+    s._sync_lists()
+    assert s._apply_side([esc]) == [esc]
