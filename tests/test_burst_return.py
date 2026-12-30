@@ -116,6 +116,26 @@ def test_return_loads_the_save_before_the_burst_and_not_a_newer_one(monkeypatch)
     assert any("区間の前にセーブしたところへ戻ろうとした: セーブ（GameSave040）をロードした" in n for n in run.notes)
 
 
+def test_return_presses_only_the_save_before_the_burst_once_it_is_visible(monkeypatch):
+    # 区間の前のセーブが見えているページで、ページ番号のボタンを押してほかのページへ飛び、探し直すうちに探すページの数を
+    # 使い切って、4 時間前のセーブをロードした
+    anchor = time.mktime((2026, 12, 20, 2, 59, 8, 0, 0, -1))
+    monkeypatch.setattr(time, "time", lambda: anchor + 300)
+    s, st, run = _session(launch=1)
+    run.resume_until = None
+    run.return_wall = anchor
+    s._start_return()
+    pages = [{"name": f"Page0{i}", "rect": [0.3 + 0.05 * i, 0.92, 0.34 + 0.05 * i, 0.96]} for i in range(2, 5)]
+    page = _page({_label(0): "1. 2026-12-20 02:59:08 C", _label(1): "2. 2026-12-20 02:31:26 B"})
+    _show(st, "SaveLoadUI", SAVE_LOAD + pages,
+          {**page, **TOGGLES, **{f"SaveLoadUI/Page0{i}": f"0{i}" for i in range(2, 5)}})
+    # ロードのボタンを押すまでは、ロードのボタンだけを押す
+    assert set(_weights(s, st)) == {"click SaveLoadUI/LoadToggle"}
+    s._operated(Op("click", target=_target(st, "SaveLoadUI/LoadToggle")))
+    # 押したら、区間の前のセーブとロードのボタンだけを押す（ページ番号・戻る・ほかのスロットは押さない）
+    assert set(_weights(s, st)) == {f"click {_label(0)}", "click SaveLoadUI/LoadToggle"}
+
+
 def test_return_pages_when_only_newer_saves_are_visible(monkeypatch):
     anchor = time.mktime((2026, 12, 20, 2, 59, 8, 0, 0, -1))
     monkeypatch.setattr(time, "time", lambda: anchor + 300)

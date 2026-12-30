@@ -2403,6 +2403,28 @@ class FuzzSession:
                 elif run.guard.book.role_of(t) == "new_game":
                     f = low
             out.append(op.scaled("resume", f))
+        texts = {t.label: t.text for t in saved}
+
+        def sought(label: str) -> bool:
+            """探していたセーブか: 区間のあとに戻るなら区間の前のセーブ、探すのをやめたなら選んだセーブ（_settle_resume）。"""
+            key = stamp_key(texts.get(label))
+            if key is None:
+                return False
+            best = run.resume_best
+            if run.resume_settled is not None and best is not None and label == best[0] and key == stamp_key(best[1]):
+                return True
+            return run.return_wall is not None and not older_than(key, run.return_wall, slack)
+
+        target = {label for label in newest - unread - bad if sought(label)}
+        if target and not paging:
+            # 探していたセーブが見えていれば、そのスロットとロードのボタンだけを押す。人は自分のセーブを見つけたら、
+            # ほかのページへ行かずにそれを押す。ほかのボタンを残すと、ページ番号のボタンでほかのページへ飛び、また探し直す
+            # （区間の前のセーブが見えているページで 4 回ページ番号を押し、探すページの数を使い切って、4 時間前の
+            # セーブをロードした。読み直しに 3 時間かかった）
+            keep = [op for op in out if op.target is not None
+                    and (op.target.label in target or hints.resume(op.target))]
+            if keep:
+                out = keep
         if returning and not saved and not any(hints.resume(t) for t in targets):
             # ロードのボタンが見えていなければ、セーブの画面を開いたときの開き方の最初の一歩（右クリックなど）を先に押す
             out = self._boost_route_heads(out, boost, "resume")
